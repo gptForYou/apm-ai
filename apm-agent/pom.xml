@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.apm</groupId>
+        <artifactId>apm-parent</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>apm-agent</artifactId>
+    <packaging>pom</packaging>
+    <name>APM Agent</name>
+
+    <modules>
+        <module>apm-agent-core</module>
+        <module>apm-agent-plugins/plugin-springmvc</module>
+        <module>apm-agent-plugins/plugin-jdbc</module>
+        <module>apm-agent-plugins/plugin-service</module>
+        <module>apm-agent-plugins/plugin-beetlsql</module>
+        <module>apm-agent-plugins/plugin-log4j2</module>
+        <module>apm-agent-all</module>
+    </modules>
+</project>

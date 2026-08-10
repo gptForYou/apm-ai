@@ -1,0 +1,3 @@
+com.apm.shaded.grpc.internal.PickFirstLoadBalancerProvider
+com.apm.shaded.grpc.util.SecretRoundRobinLoadBalancerProvider$Provider
+com.apm.shaded.grpc.util.OutlierDetectionLoadBalancerProvider

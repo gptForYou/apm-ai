@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.apm</groupId>
+        <artifactId>apm-agent</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+        <relativePath>../../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>plugin-springmvc</artifactId>
+    <name>APM Agent Plugin - Spring MVC</name>
+    <description>Intercept DispatcherServlet.doDispatch to create Entry Span</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.apm</groupId>
+            <artifactId>apm-agent-core</artifactId>
+        </dependency>
+        <!-- Servlet API (provided by target app) -->
+        <dependency>
+            <groupId>javax.servlet</groupId>
+            <artifactId>javax.servlet-api</artifactId>
+            <version>3.1.0</version>
+            <scope>provided</scope>
+        </dependency>
+        <!-- Spring Web (provided by target app) —— 以目标应用 5.1.7 为基准，兼容更高版本 -->
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-webmvc</artifactId>
+            <version>5.1.7.RELEASE</version>
+            <scope>provided</scope>
+        </dependency>
+    </dependencies>
+</project>

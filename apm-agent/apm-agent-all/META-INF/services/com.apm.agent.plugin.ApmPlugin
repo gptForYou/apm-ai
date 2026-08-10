@@ -1,0 +1,4 @@
+com.apm.agent.plugin.springmvc.SpringMvcPlugin
+com.apm.agent.plugin.jdbc.JdbcPlugin
+com.apm.agent.plugin.service.ServicePlugin
+com.apm.agent.plugin.beetlsql.BeetlSqlPlugin

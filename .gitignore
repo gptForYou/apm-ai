@@ -1,0 +1,103 @@
+# Java 构建产物
+target/
+*.class
+*.jar
+*.war
+*.ear
+*.rar
+
+# Maven
+pom.xml.tag
+pom.xml.releaseBackup
+pom.xml.versionsBackup
+pom.xml.next
+release.properties
+dependency-reduced-pom.xml
+buildNumber.properties
+.mvn/timing.properties
+
+# IntelliJ IDEA
+.idea/
+*.iml
+*.iws
+*.ipr
+.run/
+**/target/
+
+# Eclipse
+.classpath
+.project
+.settings/
+bin/
+tmp/
+*.tmp
+*.bak
+*.swp
+*~.nib
+local.properties
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# 运行时日志
+*.log
+.log/
+logs/
+beetlsql-debug.log
+apm-logs.sql
+log.png
+trace.png
+拓扑图.png
+
+# APM Agent 运行时
+.apm/
+agent-work/
+
+# 数据库文件
+*.h2.db
+*.trace.db
+*.db
+*.mv.db
+*.lock.db
+
+# 环境变量和配置文件（含敏感信息）
+.env
+.env.local
+.env.*.local
+
+# 本地 AI 工具配置
+.claude/
+.qwen/
+.opencode/
+
+# 临时文件
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
+
+# Spring Boot Actuator
+actuator/
+
+# Flyway
+flyway.conf
+.flyway/
+
+# liquibase
+.liquibase/
+
+# npm
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*javac.*.args

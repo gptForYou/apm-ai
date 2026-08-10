@@ -1,0 +1,119 @@
+package com.apm.agent.config;
+
+import com.apm.common.constants.ApmConstants;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.io.InputStream;
+import java.util.Properties;
+
+/**
+ * Agent 配置加载（两级覆盖：JVM -D 参数 > apm-config.properties 文件）
+ */
+public class AgentConfig {
+
+    private static final Logger logger = LoggerFactory.getLogger(AgentConfig.class);
+    private static final String CONFIG_FILE = "apm-config.properties";
+
+    private String serviceName;
+    private String backendUrl;
+    private double sampleRate;
+    private int maxSpanCount;
+    private int reportBatchSize;
+    private long reportIntervalMs;
+    private String ignoreSuffix;
+    private String pluginsDisabled;
+    /** 业务包扫描路径（逗号分隔），用于 ServicePlugin 自动扫描 @Service/@Controller */
+    private String scanPackages;
+
+    private AgentConfig() {}
+
+    public static AgentConfig load() {
+        AgentConfig config = new AgentConfig();
+        Properties fileProps = loadFromFile();
+
+        // 支持两种 key：apm.backend_url（原）和 apm.agent.server.address（直观别名）
+        String backend = get("apm.backend_url", fileProps, null);
+        if (backend == null || backend.isEmpty()) {
+            backend = get("apm.agent.server.address", fileProps, null);
+        }
+        if (backend == null || backend.isEmpty()) {
+            backend = "localhost:" + ApmConstants.DEFAULT_GRPC_PORT;
+        }
+
+        config.serviceName = get("apm.agent.service.name", fileProps, "unknown-service");
+        config.backendUrl = backend;
+        config.sampleRate = Double.parseDouble(get("apm.sample_rate", fileProps, String.valueOf(ApmConstants.DEFAULT_SAMPLE_RATE)));
+        config.maxSpanCount = Integer.parseInt(get("apm.max_span_count", fileProps, String.valueOf(ApmConstants.DEFAULT_MAX_SPAN_COUNT)));
+        config.reportBatchSize = Integer.parseInt(get("apm.report_batch_size", fileProps, String.valueOf(ApmConstants.DEFAULT_REPORT_BATCH_SIZE)));
+        config.reportIntervalMs = Long.parseLong(get("apm.report_interval_ms", fileProps, String.valueOf(ApmConstants.DEFAULT_REPORT_INTERVAL_MS)));
+        config.ignoreSuffix = get("apm.ignore_suffix", fileProps, ".jpg,.css,.js,.png,.gif,.ico");
+        config.pluginsDisabled = get("apm.plugins_disabled", fileProps, "");
+        config.scanPackages = get("apm.agent.scan.packages", fileProps, "");
+
+        return config;
+    }
+
+    /**
+     * 优先取 JVM -D 参数，其次取配置文件
+     */
+    private static String get(String key, Properties fileProps, String defaultValue) {
+        String sysVal = System.getProperty(key);
+        if (sysVal != null && !sysVal.isEmpty()) {
+            return sysVal;
+        }
+        String fileVal = fileProps.getProperty(key);
+        if (fileVal != null && !fileVal.isEmpty()) {
+            return fileVal;
+        }
+        return defaultValue;
+    }
+
+    private static Properties loadFromFile() {
+        Properties props = new Properties();
+        try (InputStream is = AgentConfig.class.getClassLoader().getResourceAsStream(CONFIG_FILE)) {
+            if (is != null) {
+                props.load(is);
+                logger.info("[APM-Agent] Loaded config from {}", CONFIG_FILE);
+            }
+        } catch (Exception e) {
+            logger.warn("[APM-Agent] Failed to load {}, using defaults.", CONFIG_FILE);
+        }
+        return props;
+    }
+
+    public boolean isPluginDisabled(String pluginName) {
+        if (pluginsDisabled == null || pluginsDisabled.isEmpty()) {
+            return false;
+        }
+        for (String name : pluginsDisabled.split(",")) {
+            if (name.trim().equalsIgnoreCase(pluginName)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public boolean shouldIgnore(String uri) {
+        if (uri == null || ignoreSuffix == null || ignoreSuffix.isEmpty()) {
+            return false;
+        }
+        String lower = uri.toLowerCase();
+        for (String suffix : ignoreSuffix.split(",")) {
+            if (lower.endsWith(suffix.trim())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // --- Getters ---
+    public String getServiceName() { return serviceName; }
+    public String getBackendUrl() { return backendUrl; }
+    public double getSampleRate() { return sampleRate; }
+    public int getMaxSpanCount() { return maxSpanCount; }
+    public int getReportBatchSize() { return reportBatchSize; }
+    public long getReportIntervalMs() { return reportIntervalMs; }
+    public String getIgnoreSuffix() { return ignoreSuffix; }
+    public String getScanPackages() { return scanPackages; }
+}

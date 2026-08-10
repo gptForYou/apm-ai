@@ -1,0 +1,31 @@
+import { createRouter, createWebHistory } from 'vue-router'
+
+const routes = [
+  {
+    path: '/',
+    name: 'TraceList',
+    component: () => import('../views/TraceList.vue')
+  },
+  {
+    path: '/topology',
+    name: 'Topology',
+    component: () => import('../views/Topology.vue')
+  },
+  {
+    path: '/logs',
+    name: 'LogQuery',
+    component: () => import('../views/LogQuery.vue')
+  },
+  {
+    path: '/trace/:traceId',
+    name: 'TraceDetail',
+    component: () => import('../views/TraceDetail.vue')
+  }
+]
+
+const router = createRouter({
+  history: createWebHistory(),
+  routes
+})
+
+export default router

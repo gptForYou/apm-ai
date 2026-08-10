@@ -1,0 +1,27 @@
+server:
+  port: 12800
+
+spring:
+  application:
+    name: apm-server
+  # H2（默认，无需额外配置）
+  # 切换到 MySQL 时，取消下方注释并填入实际连接信息
+#  datasource:
+#     url: jdbc:mysql://localhost:3306/apm?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai
+#     driver-class-name: com.mysql.cj.jdbc.Driver
+#     username: root
+#     password: your-password
+  h2:
+    console:
+      enabled: true
+      path: /h2-console
+
+apm:
+  receiver:
+    grpc-port: 11800
+  storage:
+    type: h2   # 可选：h2 | mysql
+
+logging:
+  level:
+    com.apm: INFO

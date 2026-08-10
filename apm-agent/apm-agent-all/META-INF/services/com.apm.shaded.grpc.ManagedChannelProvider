@@ -1,0 +1,2 @@
+com.apm.shaded.grpc.netty.shaded.io.grpc.netty.NettyChannelProvider
+com.apm.shaded.grpc.netty.shaded.io.grpc.netty.UdsNettyChannelProvider

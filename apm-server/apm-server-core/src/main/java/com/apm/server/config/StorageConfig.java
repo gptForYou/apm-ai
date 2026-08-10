@@ -1,0 +1,46 @@
+package com.apm.server.config;
+
+import com.apm.server.storage.h2.H2LogStorage;
+import com.apm.server.storage.h2.H2TraceStorage;
+import com.apm.server.storage.mysql.MysqlLogStorage;
+import com.apm.server.storage.mysql.MysqlTraceStorage;
+import com.apm.server.storage.spi.LogStorage;
+import com.apm.server.storage.spi.TraceStorage;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+/**
+ * 存储配置 —— 根据 apm.storage.type 选择 H2 或 MySQL
+ */
+@Configuration
+public class StorageConfig {
+
+    @Value("${apm.storage.type:h2}")
+    private String storageType;
+
+    @Bean
+    public TraceStorage traceStorage(JdbcTemplate jdbcTemplate) {
+        if ("mysql".equalsIgnoreCase(storageType)) {
+            MysqlTraceStorage storage = new MysqlTraceStorage(jdbcTemplate);
+            storage.init();
+            return storage;
+        }
+        H2TraceStorage storage = new H2TraceStorage(jdbcTemplate);
+        storage.init();
+        return storage;
+    }
+
+    @Bean
+    public LogStorage logStorage(JdbcTemplate jdbcTemplate) {
+        if ("mysql".equalsIgnoreCase(storageType)) {
+            MysqlLogStorage storage = new MysqlLogStorage(jdbcTemplate);
+            storage.init();
+            return storage;
+        }
+        H2LogStorage storage = new H2LogStorage(jdbcTemplate);
+        storage.init();
+        return storage;
+    }
+}

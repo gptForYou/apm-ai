@@ -1,0 +1,2 @@
+com.apm.shaded.grpc.netty.shaded.io.grpc.netty.UdsNameResolverProvider
+com.apm.shaded.grpc.internal.DnsNameResolverProvider

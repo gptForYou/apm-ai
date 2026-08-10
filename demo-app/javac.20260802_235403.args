@@ -1,0 +1,7 @@
+-source
+8
+-target
+8
+-cp
+/dev/null
+/Users/moshi/IdeaProjects/apm/demo-app/src/main/java/com/apm/demo/DemoApplication.java

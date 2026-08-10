@@ -1,0 +1,219 @@
+<template>
+  <div>
+    <h2 style="margin-top: 0">日志查询</h2>
+    <a-card title="日志列表">
+      <template #extra>
+        <a-form layout="inline" class="search-form">
+          <a-form-item label="日志级别">
+            <a-select
+              v-model:value="level"
+              placeholder="全部"
+              style="width: 130px"
+              allow-clear
+            >
+              <a-select-option value="DEBUG">DEBUG</a-select-option>
+              <a-select-option value="INFO">INFO</a-select-option>
+              <a-select-option value="WARN">WARN</a-select-option>
+              <a-select-option value="ERROR">ERROR</a-select-option>
+            </a-select>
+          </a-form-item>
+          <a-form-item label="Trace ID">
+            <a-input
+              v-model:value="traceIdQuery"
+              placeholder="Trace ID"
+              style="width: 200px"
+              allow-clear
+            />
+          </a-form-item>
+          <a-form-item>
+            <a-space>
+              <a-button type="primary" @click="fetchLogs">查询</a-button>
+              <a-button @click="reset">重置</a-button>
+            </a-space>
+          </a-form-item>
+        </a-form>
+      </template>
+
+      <a-table
+        :dataSource="logs"
+        :columns="columns"
+        rowKey="id"
+        :loading="loading"
+        size="small"
+        :scroll="{ x: 'max-content' }"
+        :pagination="{ pageSize: 50 }"
+      >
+        <template #bodyCell="{ column, record }">
+          <template v-if="column.key === 'level'">
+            <a-tag :color="levelColor(record.level)">{{ record.level }}</a-tag>
+          </template>
+          <template v-if="column.key === 'time'">
+            {{ formatTime(record.timestamp) }}
+          </template>
+          <template v-if="column.key === 'message'">
+            <a-tooltip placement="topLeft" :title="record.message">
+              <span
+                class="log-message"
+                :class="{ 'log-error': record.level === 'ERROR' }"
+              >{{ record.message }}</span>
+            </a-tooltip>
+          </template>
+          <template v-if="column.key === 'stackTrace'">
+            <a-button
+              v-if="record.stackTrace"
+              size="small"
+              type="link"
+              @click="showStack(record)"
+            >查看堆栈</a-button>
+            <span v-else>-</span>
+          </template>
+        </template>
+      </a-table>
+    </a-card>
+
+    <a-modal
+      v-model:open="stackVisible"
+      title="堆栈信息"
+      :footer="null"
+      width="100%"
+      :style="{ maxWidth: '100%', top: 0, paddingBottom: '0', margin: '0' }"
+      :bodyStyle="{ height: 'calc(100vh - 110px)', padding: '16px' }"
+      wrapClassName="stack-modal"
+    >
+      <pre class="stack-content">{{ currentStack }}</pre>
+    </a-modal>
+  </div>
+</template>
+
+<script setup>
+import { ref, onMounted } from 'vue'
+import axios from 'axios'
+import dayjs from 'dayjs'
+
+const level = ref(undefined)
+const traceIdQuery = ref('')
+const logs = ref([])
+const loading = ref(false)
+
+const stackVisible = ref(false)
+const currentStack = ref('')
+
+const columns = [
+  {
+    title: '服务',
+    key: 'serviceName',
+    dataIndex: 'serviceName',
+    width: 140,
+    ellipsis: true
+  },
+  {
+    title: '级别',
+    key: 'level',
+    width: 80,
+    align: 'center'
+  },
+  {
+    title: '时间',
+    key: 'time',
+    width: 170
+  },
+  {
+    title: '线程',
+    key: 'thread',
+    dataIndex: 'thread',
+    width: 160,
+    ellipsis: true
+  },
+  {
+    title: 'Trace ID',
+    key: 'traceId',
+    dataIndex: 'traceId',
+    width: 220,
+    ellipsis: true
+  },
+  {
+    title: '日志内容',
+    key: 'message',
+    width: 400,
+    ellipsis: true
+  },
+  {
+    title: '堆栈',
+    key: 'stackTrace',
+    width: 90,
+    align: 'center'
+  }
+]
+
+const levelColor = (lvl) => {
+  const map = { DEBUG: 'default', INFO: 'blue', WARN: 'orange', ERROR: 'red' }
+  return map[lvl] || 'default'
+}
+
+const fetchLogs = async () => {
+  loading.value = true
+  try {
+    const end = Date.now()
+    const start = end - 3600000 // 最近1小时
+    const params = { start, end, limit: 100, offset: 0 }
+    if (level.value) params.level = level.value
+    if (traceIdQuery.value) params.traceId = traceIdQuery.value
+    const res = await axios.get('/api/logs', { params })
+    logs.value = res.data.logs || []
+  } catch (e) {
+    console.error(e)
+    logs.value = []
+  } finally {
+    loading.value = false
+  }
+}
+
+const formatTime = (ts) => dayjs(ts).format('YYYY-MM-DD HH:mm:ss')
+
+const showStack = (record) => {
+  currentStack.value = record.stackTrace || ''
+  stackVisible.value = true
+}
+
+const reset = () => {
+  level.value = undefined
+  traceIdQuery.value = ''
+  fetchLogs()
+}
+
+onMounted(fetchLogs)
+</script>
+
+<style scoped>
+.log-message {
+  display: block;
+  word-break: break-all;
+  white-space: normal;
+  font-family: 'Consolas', 'Courier New', monospace;
+  font-size: 12px;
+}
+.log-error {
+  color: #ff4d4f;
+}
+.search-form {
+  gap: 4px;
+  row-gap: 8px;
+  flex-wrap: wrap;
+}
+</style>
+
+<style>
+.stack-modal {
+  max-width: 100%;
+}
+.stack-content {
+  margin: 0;
+  height: 100%;
+  overflow: auto;
+  white-space: pre;
+  word-break: break-all;
+  font-family: 'Consolas', 'Courier New', monospace;
+  font-size: 12px;
+  line-height: 1.5;
+}
+</style>

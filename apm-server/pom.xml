@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.apm</groupId>
+        <artifactId>apm-parent</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>apm-server</artifactId>
+    <packaging>pom</packaging>
+    <name>APM Server</name>
+
+    <modules>
+        <module>apm-server-storage/storage-spi</module>
+        <module>apm-server-storage/storage-h2</module>
+        <module>apm-server-storage/storage-mysql</module>
+        <module>apm-server-core</module>
+    </modules>
+</project>

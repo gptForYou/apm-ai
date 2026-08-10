@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.apm</groupId>
+        <artifactId>apm-agent</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+        <relativePath>../../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>plugin-log4j2</artifactId>
+    <name>APM Agent Plugin - Log4j2</name>
+    <description>Intercept Log4j2 LoggerConfig#log to persist logs into a SQL file and attach to spans</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.apm</groupId>
+            <artifactId>apm-agent-core</artifactId>
+        </dependency>
+        <!-- 仅编译期参考；实际通过反射读取 LogEvent，不打包进 agent -->
+        <dependency>
+            <groupId>org.apache.logging.log4j</groupId>
+            <artifactId>log4j-core</artifactId>
+            <version>2.14.1</version>
+            <scope>provided</scope>
+        </dependency>
+    </dependencies>
+</project>
