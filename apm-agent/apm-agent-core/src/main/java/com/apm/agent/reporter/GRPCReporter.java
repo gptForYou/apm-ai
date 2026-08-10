@@ -1,6 +1,7 @@
 package com.apm.agent.reporter;
 
 import com.apm.agent.config.AgentConfig;
+import com.apm.common.constants.ApmConstants;
 import com.apm.common.context.Span;
 import com.apm.common.context.SpanReporter;
 import com.apm.protocol.log.LogEntry;
@@ -51,7 +52,7 @@ public class GRPCReporter implements SpanReporter {
     public void start() {
         String[] parts = config.getBackendUrl().split(":");
         String host = parts[0];
-        int port = parts.length > 1 ? Integer.parseInt(parts[1]) : 11800;
+        int port = parts.length > 1 ? Integer.parseInt(parts[1]) : ApmConstants.DEFAULT_GRPC_PORT;
 
         this.channel = ManagedChannelBuilder.forAddress(host, port)
                 .usePlaintext()

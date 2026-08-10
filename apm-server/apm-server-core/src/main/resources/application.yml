@@ -1,5 +1,5 @@
 server:
-  port: 12800
+  port: 52599
 
 spring:
   application:
@@ -18,7 +18,7 @@ spring:
 
 apm:
   receiver:
-    grpc-port: 11800
+    grpc-port: 5299
   storage:
     type: h2   # 可选：h2 | mysql
 

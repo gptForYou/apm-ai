@@ -25,7 +25,7 @@ public class GrpcServerConfig {
 
     private static final Logger logger = LoggerFactory.getLogger(GrpcServerConfig.class);
 
-    @Value("${apm.receiver.grpc-port:11800}")
+    @Value("${apm.receiver.grpc-port:5299}")
     private int grpcPort;
 
     private Server grpcServer;

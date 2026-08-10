@@ -21,7 +21,7 @@
 │  │  │ springmvc / service / jdbc / beetlsql / log4j2 │   │
 │  │  └───────────┬──────────────────────────────────┘   │
 └─────────┬───────────────┬───────────────────────────────┘
-          │ gRPC 11800     │ 上报（批量，默认 2s）
+          │ gRPC 5299     │ 上报（批量，默认 2s）
           ▼               ▼
 ┌─────────────────────────────────────────────────────────┐
 │                     apm-server                           │
@@ -32,7 +32,7 @@
 │   (H2 / MySQL 可切换)                                  │
 │      │                                                  │
 │      ▼                                                  │
-│  REST API :12800（/api/traces /api/topology /api/logs）  │
+│  REST API :52599（/api/traces /api/topology /api/logs） │
 │  Web UI（Vue 3，静态资源内嵌）                            │
 └─────────────────────────────────────────────────────────┘
 ```
@@ -72,16 +72,16 @@ mvn clean package -DskipTests
 java -jar apm-all-in-one/target/apm-all-in-one-1.0.0-SNAPSHOT.jar
 ```
 
-- gRPC 接收端口：`11800`
-- Web 端口：`12800`，浏览器打开 http://localhost:12800
-- H2 控制台：http://localhost:12800/h2-console
+- gRPC 接收端口：`5299`
+- Web 端口：`52599`，浏览器打开 http://localhost:52599
+- H2 控制台：http://localhost:52599/h2-console
 
 ### 3. 启动示例应用（挂载 Agent）
 
 ```bash
 java -javaagent:apm-agent/apm-agent-all/target/apm-agent-all-1.0.0-SNAPSHOT.jar \
      -Dapm.agent.service.name=demo-app \
-     -Dapm.agent.reporter.grpc-endpoint=localhost:11800 \
+     -Dapm.agent.reporter.grpc-endpoint=localhost:5299 \
      -jar demo-app/target/demo-app-1.0.0.jar
 ```
 
@@ -94,7 +94,7 @@ java -javaagent:apm-agent/apm-agent-all/target/apm-agent-all-1.0.0-SNAPSHOT.jar 
 | 配置项 | 默认值 | 说明 |
 | --- | --- | --- |
 | `apm.agent.service.name` | `unknown-service` | 服务名 |
-| `apm.backend_url` | `localhost:11800` | 服务端地址（别名 `apm.agent.server.address`） |
+| `apm.backend_url` | `localhost:5299` | 服务端地址（别名 `apm.agent.server.address`） |
 | `apm.sample_rate` | `1.0` | 采样率（0~1） |
 | `apm.max_span_count` | `300` | 单 Trace 最大 Span 数 |
 | `apm.report_batch_size` | `50` | 批量上报条数 |
@@ -107,7 +107,7 @@ java -javaagent:apm-agent/apm-agent-all/target/apm-agent-all-1.0.0-SNAPSHOT.jar 
 
 ```properties
 apm.service_name=demo-app
-apm.backend_url=localhost:11800
+apm.backend_url=localhost:5299
 apm.report_batch_size=10
 apm.report_interval_ms=1000
 ```
@@ -152,7 +152,7 @@ spring:
 ```bash
 cd apm-server/apm-server-ui
 npm install
-npm run dev      # 开发模式，Vite 代理 API 到 :12800
+npm run dev      # 开发模式，Vite 代理 API 到 :52599
 npm run build    # 构建产物拷贝至 apm-server-core/src/main/resources/static
 ```
 

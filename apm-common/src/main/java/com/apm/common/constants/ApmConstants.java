@@ -25,8 +25,8 @@ public final class ApmConstants {
     public static final String LAYER_CACHE = "CACHE";
 
     /** 默认配置 */
-    public static final int DEFAULT_GRPC_PORT = 11800;
-    public static final int DEFAULT_HTTP_PORT = 12800;
+    public static final int DEFAULT_GRPC_PORT = 5299;
+    public static final int DEFAULT_HTTP_PORT = 52599;
     public static final double DEFAULT_SAMPLE_RATE = 1.0;
     public static final int DEFAULT_MAX_SPAN_COUNT = 300;
     public static final int DEFAULT_REPORT_BATCH_SIZE = 50;
