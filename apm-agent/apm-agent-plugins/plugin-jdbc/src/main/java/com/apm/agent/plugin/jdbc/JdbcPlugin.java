@@ -59,9 +59,12 @@ public class JdbcPlugin implements ApmPlugin {
 
         return agentBuilder
                 // 1. 拦截 Connection.prepareStatement 捕获 SQL
+                //    排除 mysql/h2：由专用插件（plugin-mysql / plugin-h2）处理，避免重复埋点
                 .type(ElementMatchers.nameEndsWith("Connection")
                         .and(ElementMatchers.not(ElementMatchers.nameStartsWith("java")))
-                        .and(ElementMatchers.not(ElementMatchers.nameStartsWith("com.zaxxer.hikari"))))
+                        .and(ElementMatchers.not(ElementMatchers.nameStartsWith("com.zaxxer.hikari")))
+                        .and(ElementMatchers.not(ElementMatchers.nameStartsWith("com.mysql.")))
+                        .and(ElementMatchers.not(ElementMatchers.nameStartsWith("org.h2."))))
                 .transform((builder, typeDesc, cl, pd) -> {
                     if (isOldBytecode(typeDesc, cl)) {
                         return builder;
@@ -74,7 +77,9 @@ public class JdbcPlugin implements ApmPlugin {
                 // 2. 拦截 DriverManager.getConnection 和 DataSource.getConnection 捕获数据库地址
                 .type(ElementMatchers.nameContains("Driver")
                         .and(ElementMatchers.hasSuperType(ElementMatchers.named("java.sql.Driver")))
-                        .and(ElementMatchers.not(ElementMatchers.nameStartsWith("java"))))
+                        .and(ElementMatchers.not(ElementMatchers.nameStartsWith("java")))
+                        .and(ElementMatchers.not(ElementMatchers.nameStartsWith("com.mysql.")))
+                        .and(ElementMatchers.not(ElementMatchers.nameStartsWith("org.h2."))))
                 .transform((builder, typeDesc, cl, pd) -> {
                     if (isOldBytecode(typeDesc, cl)) {
                         return builder;
@@ -87,7 +92,9 @@ public class JdbcPlugin implements ApmPlugin {
                 // 3. 拦截 PreparedStatement.execute* 创建 Span
                 .type(ElementMatchers.nameEndsWith("PreparedStatement")
                         .and(ElementMatchers.not(ElementMatchers.nameStartsWith("java")))
-                        .and(ElementMatchers.not(ElementMatchers.nameStartsWith("com.zaxxer.hikari"))))
+                        .and(ElementMatchers.not(ElementMatchers.nameStartsWith("com.zaxxer.hikari")))
+                        .and(ElementMatchers.not(ElementMatchers.nameStartsWith("com.mysql.")))
+                        .and(ElementMatchers.not(ElementMatchers.nameStartsWith("org.h2."))))
                 .transform((builder, typeDesc, cl, pd) -> {
                     if (isOldBytecode(typeDesc, cl)) {
                         return builder;

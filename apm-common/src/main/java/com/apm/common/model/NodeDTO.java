@@ -11,6 +11,8 @@ public class NodeDTO implements Serializable {
     private String type;
     private boolean real;
     private long cpm;
+    private double avgLatency;
+    private double errorRate;
 
     public NodeDTO() {
     }
@@ -21,6 +23,8 @@ public class NodeDTO implements Serializable {
         this.type = type;
         this.real = real;
         this.cpm = cpm;
+        this.avgLatency = 0;
+        this.errorRate = 0;
     }
 
     public String getId() {
@@ -61,5 +65,21 @@ public class NodeDTO implements Serializable {
 
     public void setCpm(long cpm) {
         this.cpm = cpm;
+    }
+
+    public double getAvgLatency() {
+        return avgLatency;
+    }
+
+    public void setAvgLatency(double avgLatency) {
+        this.avgLatency = avgLatency;
+    }
+
+    public double getErrorRate() {
+        return errorRate;
+    }
+
+    public void setErrorRate(double errorRate) {
+        this.errorRate = errorRate;
     }
 }

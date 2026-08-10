@@ -21,6 +21,7 @@ import java.util.Map;
  * 2. EXIT span 的 peer → 目标节点（虚拟节点）
  * 3. 根据 span_layer 推断虚拟节点类型
  * 4. 相同 source-target 的边聚合（CPM、延迟、错误率）
+ * 5. 节点级指标（cpm、平均延迟、错误率）按涉及该节点的调用汇总
  */
 @Component
 public class TopologyAnalyzer {
@@ -52,11 +53,14 @@ public class TopologyAnalyzer {
                 continue;
             }
 
+            String targetName = resolveTargetName(span, targetId);
             graph.addNode(sourceId, sourceId, inferNodeType(span.getSpanLayer(), true), true);
-            graph.addNode(targetId, targetId, inferNodeType(span.getSpanLayer(), false), false);
+            graph.addNode(targetId, targetName, inferNodeType(span.getSpanLayer(), false), false);
 
             long latency = span.getEndTime() - span.getStartTime();
             graph.addEdge(sourceId, targetId, latency, span.isError());
+            graph.addNodeMetric(sourceId, latency, span.isError());
+            graph.addNodeMetric(targetId, latency, span.isError());
         }
 
         return graph.toTopologyDTO();
@@ -71,6 +75,19 @@ public class TopologyAnalyzer {
             return span.getPeer();
         }
         return span.getServiceName();
+    }
+
+    /**
+     * 目标节点的展示名：优先用 db.instance 标签（数据库实例名），否则用 peer。
+     */
+    private String resolveTargetName(SpanDTO span, String peer) {
+        if (span.getTags() != null && span.getTags().containsKey("db.instance")) {
+            String instance = span.getTags().get("db.instance");
+            if (instance != null && !instance.isEmpty()) {
+                return instance;
+            }
+        }
+        return peer;
     }
 
     private String inferNodeType(String spanLayer, boolean isSource) {
@@ -96,6 +113,7 @@ public class TopologyAnalyzer {
     private static class TopologyGraph {
         private final Map<String, NodeDTO> nodes = new LinkedHashMap<>();
         private final Map<String, EdgeAccumulator> edges = new LinkedHashMap<>();
+        private final Map<String, NodeMetric> nodeMetrics = new LinkedHashMap<>();
 
         void addRealNode(String serviceName) {
             if (!nodes.containsKey(serviceName)) {
@@ -109,9 +127,27 @@ public class TopologyAnalyzer {
             if (node == null) {
                 node = new NodeDTO(id, name, type, isReal, 0);
                 nodes.put(id, node);
+            } else {
+                // 数据库节点更新为更友好的展示名
+                if (!node.isReal() && type.equals("DATABASE")) {
+                    node.setName(name);
+                }
             }
             if (isReal) {
                 node.setReal(true);
+            }
+        }
+
+        void addNodeMetric(String nodeId, long latency, boolean isError) {
+            NodeMetric m = nodeMetrics.get(nodeId);
+            if (m == null) {
+                m = new NodeMetric();
+                nodeMetrics.put(nodeId, m);
+            }
+            m.count++;
+            m.totalLatency += latency;
+            if (isError) {
+                m.errorCount++;
             }
         }
 
@@ -123,19 +159,32 @@ public class TopologyAnalyzer {
                 edges.put(key, acc);
             }
             acc.add(latency, isError);
-            NodeDTO srcNode = nodes.get(source);
-            if (srcNode != null) {
-                srcNode.setCpm(srcNode.getCpm() + 1);
-            }
         }
 
         TopologyDTO toTopologyDTO() {
+            // 节点指标回填
+            for (Map.Entry<String, NodeMetric> e : nodeMetrics.entrySet()) {
+                NodeDTO node = nodes.get(e.getKey());
+                if (node != null) {
+                    NodeMetric m = e.getValue();
+                    node.setCpm(m.count);
+                    node.setAvgLatency(m.count > 0 ? (double) m.totalLatency / m.count : 0);
+                    node.setErrorRate(m.count > 0 ? (double) m.errorCount / m.count : 0);
+                }
+            }
+
             List<EdgeDTO> edgeList = new ArrayList<>();
             for (EdgeAccumulator acc : edges.values()) {
                 edgeList.add(acc.toEdgeDTO());
             }
             return new TopologyDTO(new ArrayList<>(nodes.values()), edgeList);
         }
+    }
+
+    private static class NodeMetric {
+        long count;
+        long totalLatency;
+        long errorCount;
     }
 
     private static class EdgeAccumulator {

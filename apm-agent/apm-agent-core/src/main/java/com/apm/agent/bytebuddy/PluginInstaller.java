@@ -69,7 +69,6 @@ public class PluginInstaller {
                 .ignore(net.bytebuddy.matcher.ElementMatchers.nameStartsWith("reactor."))
                 .ignore(net.bytebuddy.matcher.ElementMatchers.nameStartsWith("com.mchange."))
                 .ignore(net.bytebuddy.matcher.ElementMatchers.nameStartsWith("org.postgresql."))
-                .ignore(net.bytebuddy.matcher.ElementMatchers.nameStartsWith("com.mysql."))
                 .ignore(net.bytebuddy.matcher.ElementMatchers.nameStartsWith("org.hibernate."));
 
         // SPI 发现插件
