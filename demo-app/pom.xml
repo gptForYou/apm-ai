@@ -40,10 +40,26 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-jdbc</artifactId>
         </dependency>
+        <!-- H2 - 仅测试用,Oracle 时排除 -->
+        <!--
         <dependency>
             <groupId>com.h2database</groupId>
             <artifactId>h2</artifactId>
             <scope>runtime</scope>
+        </dependency>
+        -->
+        <!-- Oracle JDBC - provided scope, not packaged into fat jar -->
+        <dependency>
+            <groupId>com.oracle</groupId>
+            <artifactId>ojdbc14</artifactId>
+            <version>10.2.0.3</version>
+            <scope>provided</scope>
+        </dependency>
+        <!-- Druid connection pool -->
+        <dependency>
+            <groupId>com.alibaba</groupId>
+            <artifactId>druid-spring-boot-starter</artifactId>
+            <version>1.2.20</version>
         </dependency>
         <!-- APM Common - 提供 TraceContext/Span 供 Agent Advice 类在应用 ClassLoader 中解析 -->
         <dependency>
