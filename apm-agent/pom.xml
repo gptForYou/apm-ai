@@ -19,7 +19,7 @@
         <module>apm-agent-plugins/plugin-springmvc</module>
         <module>apm-agent-plugins/plugin-jdbc</module>
         <module>apm-agent-plugins/plugin-mysql</module>
-        <module>apm-agent-plugins/plugin-h2</module>
+        <module>apm-agent-plugins/plugin-oracle</module>
         <module>apm-agent-plugins/plugin-service</module>
         <module>apm-agent-plugins/plugin-beetlsql</module>
         <module>apm-agent-plugins/plugin-log4j2</module>

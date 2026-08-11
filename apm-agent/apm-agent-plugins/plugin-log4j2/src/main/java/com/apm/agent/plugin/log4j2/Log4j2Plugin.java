@@ -62,7 +62,7 @@ public class Log4j2Plugin implements ApmPlugin {
                 .type(ElementMatchers.namedOneOf(LOGGER_CONFIG, ASYNC_LOGGER_CONFIG, ASYNC_LOGGER_CONTEXT))
                 .transform((builder, typeDesc, cl, pd) -> {
                     try {
-                        AgentDebugLog.log("[DEBUG-Log4j2] Matching type: " + typeDesc.getName()
+                        AgentDebugLog.logNoisy("[DEBUG-Log4j2] Matching type: " + typeDesc.getName()
                                 + " loader=" + (cl != null ? cl.getClass().getSimpleName() : "null"));
                         StringBuilder sb = new StringBuilder();
                         for (net.bytebuddy.description.method.MethodDescription md : typeDesc.getDeclaredMethods()) {
@@ -73,7 +73,7 @@ public class Log4j2Plugin implements ApmPlugin {
                                         .append(";");
                             }
                         }
-                        AgentDebugLog.log("[DEBUG-Log4j2] log methods in " + typeDesc.getName() + " : " + sb);
+                        AgentDebugLog.logNoisy("[DEBUG-Log4j2] log methods in " + typeDesc.getName() + " : " + sb);
                         return builder.visit(Advice.to(Log4j2Advice.class)
                                 .on(ElementMatchers.named(LOG_METHOD)
                                         .and(ElementMatchers.takesArgument(0, ElementMatchers.named("org.apache.logging.log4j.core.LogEvent")))));
@@ -86,7 +86,7 @@ public class Log4j2Plugin implements ApmPlugin {
                     @Override
                     public void onDiscovery(String typeName, ClassLoader classLoader,
                             JavaModule module, boolean loaded) {
-                        AgentDebugLog.log("[DEBUG-Log4j2] Discovery: " + typeName
+                        AgentDebugLog.logNoisy("[DEBUG-Log4j2] Discovery: " + typeName
                                 + " loaded=" + loaded + " loader="
                                 + (classLoader != null ? classLoader.getClass().getSimpleName() : "null"));
                     }
@@ -94,7 +94,7 @@ public class Log4j2Plugin implements ApmPlugin {
                     @Override
                     public void onTransformation(TypeDescription typeDesc, ClassLoader classLoader,
                             JavaModule module, boolean loaded, DynamicType dynamicType) {
-                        AgentDebugLog.log("[DEBUG-Log4j2] Transformed: " + typeDesc.getName()
+                        AgentDebugLog.logNoisy("[DEBUG-Log4j2] Transformed: " + typeDesc.getName()
                                 + " loader=" + (classLoader != null ? classLoader.getClass().getSimpleName() : "null")
                                 + " loaded=" + loaded);
                     }
@@ -102,7 +102,7 @@ public class Log4j2Plugin implements ApmPlugin {
                     @Override
                     public void onIgnored(TypeDescription typeDesc, ClassLoader classLoader,
                             JavaModule module, boolean loaded) {
-                        AgentDebugLog.log("[DEBUG-Log4j2] Ignored: " + typeDesc.getName());
+                        AgentDebugLog.logNoisy("[DEBUG-Log4j2] Ignored: " + typeDesc.getName());
                     }
 
                     @Override
@@ -115,7 +115,7 @@ public class Log4j2Plugin implements ApmPlugin {
                     @Override
                     public void onComplete(String typeName, ClassLoader classLoader,
                             JavaModule module, boolean loaded) {
-                        AgentDebugLog.log("[DEBUG-Log4j2] Complete: " + typeName);
+                        AgentDebugLog.logNoisy("[DEBUG-Log4j2] Complete: " + typeName);
                     }
                 });
     }

@@ -7,10 +7,12 @@ import java.io.PrintWriter;
 import java.time.LocalDateTime;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 异步调试日志 —— 只在 agent 侧使用，避免把同步文件 I/O 放到类加载 / 请求热路径上。
@@ -26,6 +28,9 @@ public final class AgentDebugLog {
     private static final AtomicBoolean STARTED = new AtomicBoolean(false);
     /** 通过系统属性注册的目标文件（首个 init 读取后固化） */
     private static final List<PrintWriter> WRITERS = new CopyOnWriteArrayList<>();
+    /** 噪音日志限流：前缀 -> 上次写入时间戳（毫秒） */
+    private static final Map<String, Long> NOISY_LAST = new ConcurrentHashMap<>();
+    private static final long NOISY_WINDOW_MS = 1000L;
 
     private AgentDebugLog() {
     }
@@ -98,5 +103,29 @@ public final class AgentDebugLog {
         }
         // 队列满时 offer 返回 false，直接丢弃，绝不让调用线程等待
         QUEUE.offer(LocalDateTime.now() + " " + msg);
+    }
+
+    /**
+     * 追加一行高频噪音日志（非阻塞），并按前缀限流：同一前缀 1 秒内最多写 1 条。
+     * 用于类加载期 Discovery/Complete/Transformed 等海量诊断，避免淹没 captured 等关键日志。
+     */
+    public static void logNoisy(String msg) {
+        if (!STARTED.get() || WRITERS.isEmpty()) {
+            return;
+        }
+        String key = noisyKey(msg);
+        long now = System.currentTimeMillis();
+        Long last = NOISY_LAST.get(key);
+        if (last != null && now - last < NOISY_WINDOW_MS) {
+            return; // 限流丢弃
+        }
+        NOISY_LAST.put(key, now);
+        QUEUE.offer(LocalDateTime.now() + " " + msg);
+    }
+
+    /** 取消息前 N 个字符作为限流 key（识别日志类别，忽略其后动态内容）。 */
+    private static String noisyKey(String msg) {
+        int n = Math.min(48, msg.length());
+        return msg.substring(0, n);
     }
 }

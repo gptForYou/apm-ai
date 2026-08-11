@@ -1,5 +1,6 @@
 package com.apm.agent.plugin.log4j2;
 
+import com.apm.agent.context.Log4j2TraceCache;
 import com.apm.agent.util.AgentDebugLog;
 import net.bytebuddy.asm.Advice;
 
@@ -40,11 +41,22 @@ public class Log4j2Advice {
 
             String spanId = null;
             Class<?> tcClass = Class.forName(TC_CLASS, false, ClassLoader.getSystemClassLoader());
-            // 统一使用 agent TraceContext 生成的 32 位 UUID traceId，与链路追踪一致；
-            // 仅当 agent 上下文为空（如异步线程）时才回退到 LogEvent 的 MDC contextData。
+            // 统一使用 agent TraceContext 生成的 32 位 UUID traceId，与链路追踪一致。
+            // 优先取活跃上下文；span 停止后（如容器层 ERROR 日志发生在 onExit 之后）ERROR
+            // 与 INFO 同线程，回退到本线程最近一次记录的 traceId，保证同请求日志一致。
             String agentTraceId = (String) tcClass.getMethod(TC_GET_TRACE_ID).invoke(null);
-            String traceId = agentTraceId != null && !agentTraceId.isEmpty()
-                    ? agentTraceId : contextTraceId;
+            String traceId = null;
+            if (agentTraceId != null && !agentTraceId.isEmpty()) {
+                Log4j2TraceCache.set(agentTraceId);
+                traceId = agentTraceId;
+            } else {
+                String last = Log4j2TraceCache.get();
+                if (last != null && isUuidHex(last)) {
+                    traceId = last;
+                } else if (contextTraceId != null && !contextTraceId.isEmpty()) {
+                    traceId = contextTraceId;
+                }
+            }
             // 统一 UUID 格式：非 32 位十六进制（可能为应用自身的雪花/数字 traceId）则置空，避免与链路追踪不一致
             if (traceId != null && !traceId.isEmpty() && !isUuidHex(traceId)) {
                 traceId = null;

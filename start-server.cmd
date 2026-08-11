@@ -1,0 +1,2 @@
+@echo off
+"D:\jdk\bin\java.exe" -Dapm.receiver.grpc-port=5299 -Dserver.port=52599 -jar D:\apache-maven-3.8.8\repository\com\apm\apm-all-in-one\1.0.0-SNAPSHOT\apm-all-in-one-1.0.0-SNAPSHOT.jar > E:\other\apm\apm-server-stdout.log 2> E:\other\apm\apm-server-stderr.log

@@ -1,5 +1,7 @@
 package com.apm.agent.plugin.springmvc;
 
+import com.apm.agent.context.MdcUtil;
+import com.apm.agent.context.TraceIdUtil;
 import net.bytebuddy.asm.Advice;
 
 /**
@@ -11,6 +13,8 @@ import net.bytebuddy.asm.Advice;
  * <p>
  * 对 TraceContext/Span/ApmConstants 一律使用 {@code Class.forName(...)} + 反射访问（shaded 包名），
  * 避免 advice 内联到应用类后，字节码直接引用 agent 独有的 com.apm.shaded.* 类而引发 NoClassDefFoundError。
+ * 所有辅助逻辑（MDC、UUID 校验）必须走独立公共类 MdcUtil/TraceIdUtil 的公有方法：
+ * Advice 内联后引用 Advice 私有方法会抛 IllegalAccessError。
  */
 public class DispatcherAdvice {
 
@@ -41,7 +45,7 @@ public class DispatcherAdvice {
             String headerTraceId = (String) req.getMethod("getHeader", String.class)
                     .invoke(request, HEADER_TRACE_ID);
             Class<?> tcClass = Class.forName(TC_CLASS, false, ClassLoader.getSystemClassLoader());
-            if (headerTraceId != null && !headerTraceId.isEmpty() && isUuidHex(headerTraceId)) {
+            if (headerTraceId != null && !headerTraceId.isEmpty() && TraceIdUtil.isUuidHex(headerTraceId)) {
                 tcClass.getMethod(TC_SET_TRACE_ID, String.class).invoke(null, headerTraceId);
             }
 
@@ -60,8 +64,8 @@ public class DispatcherAdvice {
             // 先清掉线程残留的旧 traceId（线程池复用），再写入本次链路值。
             String traceId = (String) tcClass.getMethod(TC_GET_TRACE_ID).invoke(null);
             if (traceId != null && !traceId.isEmpty()) {
-                mdcRemove(MDC_KEY);
-                mdcPut(MDC_KEY, traceId);
+                MdcUtil.remove(MDC_KEY);
+                MdcUtil.put(MDC_KEY, traceId);
             }
         } catch (ReflectiveOperationException | NoClassDefFoundError | NoSuchMethodError e) {
             com.apm.agent.util.AgentDebugLog.log("[DEBUG-SpringMvc] onEnter error: " + e);
@@ -96,55 +100,5 @@ public class DispatcherAdvice {
         } catch (ReflectiveOperationException | NoClassDefFoundError | NoSuchMethodError ignored) {
             // 静默失败，不影响业务
         }
-    }
-
-    /** 写入 MDC：优先 slf4j，其次 log4j2 ThreadContext（应用 TCCL 反射）。 */
-    private static void mdcPut(String key, String value) {
-        String result = "both-fail";
-        try {
-            Class<?> mdc = Class.forName("org.slf4j.MDC", false, Thread.currentThread().getContextClassLoader());
-            mdc.getMethod("put", String.class, String.class).invoke(null, key, value);
-            result = "slf4j-ok";
-        } catch (Throwable ignored) {
-        }
-        try {
-            Class<?> ctx = Class.forName("org.apache.logging.log4j.ThreadContext", false,
-                    Thread.currentThread().getContextClassLoader());
-            ctx.getMethod("put", String.class, String.class).invoke(null, key, value);
-            result = result + " log4j-ok";
-        } catch (Throwable ignored) {
-            result = result + " log4j-fail";
-        }
-        com.apm.agent.util.AgentDebugLog.log("[DEBUG-SpringMvc] mdcPut " + key + "=" + value + " -> " + result);
-    }
-
-    /** 移除 MDC 键，与 {@link #mdcPut} 对称。 */
-    private static void mdcRemove(String key) {
-        try {
-            Class<?> mdc = Class.forName("org.slf4j.MDC", false, Thread.currentThread().getContextClassLoader());
-            mdc.getMethod("remove", String.class).invoke(null, key);
-            return;
-        } catch (Throwable ignored) {
-        }
-        try {
-            Class<?> ctx = Class.forName("org.apache.logging.log4j.ThreadContext", false,
-                    Thread.currentThread().getContextClassLoader());
-            ctx.getMethod("remove", String.class).invoke(null, key);
-        } catch (Throwable ignored) {
-        }
-    }
-
-    /** 判断是否为 32 位十六进制（agent 统一 UUID 格式）。 */
-    private static boolean isUuidHex(String s) {
-        if (s == null || s.length() != 32) {
-            return false;
-        }
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) {
-                return false;
-            }
-        }
-        return true;
     }
 }

@@ -28,6 +28,16 @@ public class SpringMvcPlugin implements ApmPlugin {
                                         .on(ElementMatchers.named("doDispatch")
                                                 .and(ElementMatchers.takesArguments(2)))
                         )
+                )
+                // 容器最外层请求边界：StandardWrapperValve.invoke 的 onExit 晚于所有日志（含容器 ERROR），
+                // 此时清理 Log4j2TraceCache 与 MDC，防止 Tomcat 线程池复用导致 traceId 串号。
+                .type(ElementMatchers.named("org.apache.catalina.core.StandardWrapperValve"))
+                .transform((builder, typeDescription, classLoader, protectionDomain) ->
+                        builder.visit(
+                                Advice.to(ContainerCleanupAdvice.class)
+                                        .on(ElementMatchers.named("invoke")
+                                                .and(ElementMatchers.takesArguments(2)))
+                        )
                 );
     }
 }

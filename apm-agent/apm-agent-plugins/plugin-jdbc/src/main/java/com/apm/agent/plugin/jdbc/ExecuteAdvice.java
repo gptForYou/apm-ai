@@ -159,6 +159,12 @@ public class ExecuteAdvice {
                 return peer.substring(slash + 1);
             }
         }
+        if (lower.startsWith("oracle:")) {
+            int slash = peer.lastIndexOf('/');
+            if (slash >= 0 && slash < peer.length() - 1) {
+                return peer.substring(slash + 1);
+            }
+        }
         if (lower.startsWith("h2:")) {
             String rest = peer.substring(3);
             int colon = rest.lastIndexOf(':');
