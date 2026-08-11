@@ -43,6 +43,14 @@ public class OrderService {
     }
 
     /**
+     * 查询所有订单
+     */
+    public List<Map<String, Object>> listAllOrders() {
+        return jdbc.queryForList(
+                "SELECT id, user_id, product, amount, status, created_at FROM orders ORDER BY created_at DESC");
+    }
+
+    /**
      * 查询用户的所有订单
      */
     public List<Map<String, Object>> getOrdersByUser(String userId) {
@@ -78,5 +86,53 @@ public class OrderService {
         return jdbc.queryForMap(
                 "SELECT COUNT(*) AS total, COALESCE(SUM(amount), 0) AS total_amount FROM orders WHERE user_id = ?",
                 userId);
+    }
+
+    /**
+     * 修改订单
+     */
+    public Map<String, Object> updateOrder(String orderId, String product, Double amount, String status) {
+        log.info("[OrderService] 修改订单开始, orderId={}", orderId);
+        getOrder(orderId); // 校验订单存在
+
+        jdbc.update(
+                "UPDATE orders SET product = ?, amount = ?, status = ? WHERE id = ?",
+                product, amount, status, orderId);
+
+        Map<String, Object> result = jdbc.queryForMap(
+                "SELECT id, user_id, product, amount, status, created_at FROM orders WHERE id = ?",
+                orderId);
+        log.info("[OrderService] 修改订单完成, orderId={}", orderId);
+        return result;
+    }
+
+    /**
+     * 删除订单
+     */
+    public Map<String, Object> deleteOrder(String orderId) {
+        log.info("[OrderService] 删除订单开始, orderId={}", orderId);
+        getOrder(orderId); // 校验订单存在
+
+        int affected = jdbc.update("DELETE FROM orders WHERE id = ?", orderId);
+
+        Map<String, Object> result = new java.util.HashMap<>();
+        result.put("deleted", affected > 0);
+        result.put("orderId", orderId);
+        log.info("[OrderService] 删除订单完成, orderId={}, affected={}", orderId, affected);
+        return result;
+    }
+
+    /**
+     * 执行任意查询 SQL（仅供测试接口使用）
+     */
+    public List<Map<String, Object>> executeQuery(String sql) {
+        return jdbc.queryForList(sql);
+    }
+
+    /**
+     * 执行任意更新 SQL（INSERT/UPDATE/DELETE，仅供测试接口使用）
+     */
+    public int executeUpdate(String sql) {
+        return jdbc.update(sql);
     }
 }

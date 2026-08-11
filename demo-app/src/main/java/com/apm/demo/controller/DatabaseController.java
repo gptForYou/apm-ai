@@ -1,28 +1,36 @@
 package com.apm.demo.controller;
 
-import org.springframework.beans.factory.annotation.Autowired;
+import com.apm.demo.config.DatabaseDialect;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.*;
+import java.util.List;
+import java.util.Map;
 
+/**
+ * 数据库测试控制器 —— 兼容 MySQL 与 Oracle。
+ * <p>
+ * 针对方言相关的 SQL（时间、系统表）按数据库类型自动选择；普通表查询两种数据库通用。
+ */
 @RestController
-@RequestMapping("/api/oracle")
-public class OracleController {
+@RequestMapping("/api/db")
+public class DatabaseController {
 
-    @Autowired
-    private JdbcTemplate jdbcTemplate;
+    private final JdbcTemplate jdbcTemplate;
+
+    public DatabaseController(JdbcTemplate jdbcTemplate) {
+        this.jdbcTemplate = jdbcTemplate;
+    }
 
     @GetMapping("/test")
-    public Map<String, Object> testOracle() {
-        Map<String, Object> result = new HashMap<>();
+    public Map<String, Object> testDb() {
+        Map<String, Object> result = new java.util.HashMap<>();
         try {
-            // 测试连接
-            Long timestamp = jdbcTemplate.queryForObject(
-                    "SELECT SYSDATE FROM DUAL", Long.class);
+            String timeSql = DatabaseDialect.isOracle(jdbcTemplate) ? "SELECT SYSDATE FROM DUAL" : "SELECT NOW()";
+            Object dbTime = jdbcTemplate.queryForObject(timeSql, Object.class);
             result.put("status", "ok");
-            result.put("db_time", timestamp);
-            result.put("message", "Oracle connection successful");
+            result.put("db_time", String.valueOf(dbTime));
+            result.put("message", "Database connection successful");
         } catch (Exception e) {
             result.put("status", "error");
             result.put("message", e.getMessage());
@@ -31,8 +39,8 @@ public class OracleController {
     }
 
     @GetMapping("/query")
-    public Map<String, Object> queryOracle(@RequestParam(defaultValue = "SELECT * FROM V$VERSION") String sql) {
-        Map<String, Object> result = new HashMap<>();
+    public Map<String, Object> query(@RequestParam(defaultValue = "SELECT * FROM users") String sql) {
+        Map<String, Object> result = new java.util.HashMap<>();
         try {
             List<Map<String, Object>> rows = jdbcTemplate.queryForList(sql);
             result.put("status", "ok");
@@ -47,9 +55,9 @@ public class OracleController {
 
     @GetMapping("/users")
     public Map<String, Object> listUsers() {
-        Map<String, Object> result = new HashMap<>();
+        Map<String, Object> result = new java.util.HashMap<>();
         try {
-            List<Map<String, Object>> rows = jdbcTemplate.queryForList("SELECT * FROM test_users");
+            List<Map<String, Object>> rows = jdbcTemplate.queryForList("SELECT * FROM users");
             result.put("status", "ok");
             result.put("users", rows);
             result.put("count", rows.size());
@@ -62,9 +70,9 @@ public class OracleController {
 
     @GetMapping("/users/{id}")
     public Map<String, Object> getUserById(@PathVariable String id) {
-        Map<String, Object> result = new HashMap<>();
+        Map<String, Object> result = new java.util.HashMap<>();
         try {
-            Map<String, Object> user = jdbcTemplate.queryForMap("SELECT * FROM test_users WHERE id = ?", id);
+            Map<String, Object> user = jdbcTemplate.queryForMap("SELECT * FROM users WHERE id = ?", id);
             result.put("status", "ok");
             result.put("user", user);
         } catch (Exception e) {
@@ -76,9 +84,9 @@ public class OracleController {
 
     @GetMapping("/orders")
     public Map<String, Object> listOrders() {
-        Map<String, Object> result = new HashMap<>();
+        Map<String, Object> result = new java.util.HashMap<>();
         try {
-            List<Map<String, Object>> rows = jdbcTemplate.queryForList("SELECT * FROM test_orders");
+            List<Map<String, Object>> rows = jdbcTemplate.queryForList("SELECT * FROM orders");
             result.put("status", "ok");
             result.put("orders", rows);
             result.put("count", rows.size());
@@ -91,10 +99,10 @@ public class OracleController {
 
     @GetMapping("/orders/{userId}")
     public Map<String, Object> getOrdersByUserId(@PathVariable String userId) {
-        Map<String, Object> result = new HashMap<>();
+        Map<String, Object> result = new java.util.HashMap<>();
         try {
             List<Map<String, Object>> rows = jdbcTemplate.queryForList(
-                    "SELECT * FROM test_orders WHERE user_id = ?", userId);
+                    "SELECT * FROM orders WHERE user_id = ?", userId);
             result.put("status", "ok");
             result.put("orders", rows);
             result.put("count", rows.size());
@@ -107,11 +115,11 @@ public class OracleController {
 
     @GetMapping("/user-orders")
     public Map<String, Object> getUserWithOrders(@RequestParam String userId) {
-        Map<String, Object> result = new HashMap<>();
+        Map<String, Object> result = new java.util.HashMap<>();
         try {
-            Map<String, Object> user = jdbcTemplate.queryForMap("SELECT * FROM test_users WHERE id = ?", userId);
+            Map<String, Object> user = jdbcTemplate.queryForMap("SELECT * FROM users WHERE id = ?", userId);
             List<Map<String, Object>> orders = jdbcTemplate.queryForList(
-                    "SELECT * FROM test_orders WHERE user_id = ?", userId);
+                    "SELECT * FROM orders WHERE user_id = ?", userId);
             result.put("status", "ok");
             result.put("user", user);
             result.put("orders", orders);
@@ -125,10 +133,12 @@ public class OracleController {
 
     @GetMapping("/slow")
     public Map<String, Object> slowQuery() {
-        Map<String, Object> result = new HashMap<>();
+        Map<String, Object> result = new java.util.HashMap<>();
         try {
-            // 模拟慢查询
-            jdbcTemplate.queryForObject("SELECT COUNT(*) FROM ALL_OBJECTS", Long.class);
+            String sql = DatabaseDialect.isOracle(jdbcTemplate)
+                    ? "SELECT COUNT(*) FROM ALL_OBJECTS"
+                    : "SELECT COUNT(*) FROM information_schema.tables";
+            jdbcTemplate.queryForObject(sql, Long.class);
             result.put("status", "ok");
             result.put("message", "Slow query executed");
         } catch (Exception e) {

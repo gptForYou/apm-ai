@@ -22,36 +22,33 @@ public class ExecuteAdvice {
             @Advice.Origin("#t") String className,
             @Advice.This Object statement) {
 
-        System.out.println("[DEBUG-JDBC-Exec] ENTER method=" + methodName + " class=" + className);
         if (!methodName.startsWith("execute")) {
-            System.out.println("[DEBUG-JDBC-Exec] skip method=" + methodName);
             return null;
         }
 
-        String sql = getSql();
-        String peer = getPeer(statement);
-        System.out.println("[DEBUG-JDBC-Exec] got sql=" + sql + " peer=" + peer);
-        String opType = extractOp(sql);
-        String operationName = opType + ":JDBC";
-        System.out.println("[DEBUG-JDBC-Exec] onEnter className=" + className + " method=" + methodName
-                + " sql=" + sql + " peer=" + peer);
-
         try {
+            String sql = getSql();
+            String sqlWithParams = getSqlWithParams(statement, sql);
+            String peer = getPeer(statement);
+            String opType = extractOp(sql);
+            String operationName = opType + ":JDBC";
+
             Class<?> tcClass = Class.forName(TC_CLASS, false, ClassLoader.getSystemClassLoader());
             Object span = tcClass.getMethod(TC_CREATE_EXIT, String.class, String.class, String.class)
                     .invoke(null, operationName, "DATABASE", peer);
-            System.out.println("[DEBUG-JDBC-Exec] createExitSpan returned=" + span + " tc=" + tcClass.getName());
 
             if (span != null) {
                 span.getClass().getMethod(TC_TAG, String.class, String.class)
                         .invoke(span, "db.statement", sql != null ? sql : "");
                 span.getClass().getMethod(TC_TAG, String.class, String.class)
-                        .invoke(span, "db.type", extractDbType(peer));
+                        .invoke(span, "db.statement.sql", sqlWithParams != null ? sqlWithParams : "");
+                span.getClass().getMethod(TC_TAG, String.class, String.class)
+                        .invoke(span, "db.type", extractDbType(statement, peer));
                 span.getClass().getMethod(TC_TAG, String.class, String.class)
                         .invoke(span, "jdbc.method", methodName);
                 span.getClass().getMethod(TC_TAG, String.class, String.class)
                         .invoke(span, "db.peer", peer);
-                String instance = extractDbInstance(peer);
+                String instance = extractDbInstance(statement, peer);
                 if (instance != null) {
                     span.getClass().getMethod(TC_TAG, String.class, String.class)
                             .invoke(span, "db.instance", instance);
@@ -60,10 +57,12 @@ public class ExecuteAdvice {
             return span;
         } catch (ReflectiveOperationException e) {
             return null;
+        } catch (Throwable t) {
+            return null;
         }
     }
 
-    private static String extractOp(String sql) {
+    public static String extractOp(String sql) {
         if (sql == null) return "JDBC:EXECUTE";
         String u = sql.toUpperCase().trim();
         if (u.startsWith("SELECT")) return "JDBC:SELECT";
@@ -80,7 +79,7 @@ public class ExecuteAdvice {
      * 执行线程不同，ThreadLocal 未传播），则回退到从 Statement 关联的 Connection
      * 元数据中提取。
      */
-    private static String getPeer(Object statement) {
+    public static String getPeer(Object statement) {
         try {
             Class<?> holder = Class.forName(
                     "com.apm.agent.plugin.jdbc.DatabasePeerHolder",
@@ -115,7 +114,7 @@ public class ExecuteAdvice {
     /**
      * 从 JDBC URL 提取 peer（mysql/h2 返回带类型前缀的格式，便于拓扑识别数据库类型）。
      */
-    private static String extractPeerFromUrl(String url) {
+    public static String extractPeerFromUrl(String url) {
         if (url == null) return null;
         String lower = url.toLowerCase();
         if (lower.startsWith("jdbc:mysql:") || lower.startsWith("jdbc:mariadb:")) {
@@ -133,7 +132,7 @@ public class ExecuteAdvice {
         return url;
     }
 
-    private static String extractHostPort(String url) {
+    public static String extractHostPort(String url) {
         int schemeEnd = url.indexOf("://");
         if (schemeEnd < 0) return url;
         String afterScheme = url.substring(schemeEnd + 3);
@@ -150,7 +149,7 @@ public class ExecuteAdvice {
     /**
      * 从 peer 提取数据库实例名（库名）。
      */
-    private static String extractDbInstance(String peer) {
+    public static String extractDbInstance(String peer) {
         if (peer == null) return null;
         String lower = peer.toLowerCase();
         if (lower.startsWith("mysql:") || lower.startsWith("postgresql:") || lower.startsWith("sqlserver:")) {
@@ -179,7 +178,7 @@ public class ExecuteAdvice {
     /**
      * 从 peer 地址推断数据库类型
      */
-    private static String extractDbType(String peer) {
+    public static String extractDbType(String peer) {
         if (peer == null) return "jdbc";
         String lower = peer.toLowerCase();
         if (lower.startsWith("jdbc:mysql") || lower.contains("mysql")) return "mysql";
@@ -192,10 +191,78 @@ public class ExecuteAdvice {
         return "jdbc";
     }
 
+    /**
+     * 获取 Statement 关联的 Connection 的 JDBC URL（无法获取时返回 null）。
+     */
+    public static String getConnectionUrl(Object statement) {
+        if (statement instanceof java.sql.Statement) {
+            try {
+                java.sql.Connection conn = ((java.sql.Statement) statement).getConnection();
+                if (conn != null) {
+                    String url = conn.getMetaData().getURL();
+                    if (url != null && !url.isEmpty()) {
+                        return url;
+                    }
+                }
+            } catch (Throwable t) {
+                // ignore
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 推断数据库类型：优先用 peer，若 peer 无法识别则回退到 Statement 关联的 Connection URL。
+     */
+    public static String extractDbType(Object statement, String peer) {
+        String type = extractDbType(peer);
+        if (!"jdbc".equals(type)) {
+            return type;
+        }
+        String url = getConnectionUrl(statement);
+        if (url != null) {
+            String t = extractDbType(url);
+            if (!"jdbc".equals(t)) {
+                return t;
+            }
+        }
+        return type;
+    }
+
+    /**
+     * 从 JDBC URL 提取数据库实例名（库名），如 jdbc:mysql://host:3306/scf6_demo → scf6_demo。
+     */
+    public static String extractDbInstanceFromUrl(String url) {
+        if (url == null) return null;
+        int schemeEnd = url.indexOf("://");
+        if (schemeEnd < 0) return null;
+        int slash = url.indexOf('/', schemeEnd + 3);
+        if (slash < 0 || slash >= url.length() - 1) return null;
+        int q = url.indexOf('?', slash);
+        int semi = url.indexOf(';', slash);
+        int end = url.length();
+        if (q > slash) end = Math.min(end, q);
+        if (semi > slash) end = Math.min(end, semi);
+        String db = url.substring(slash + 1, end);
+        return db.isEmpty() ? null : db;
+    }
+
+    /**
+     * 提取数据库实例名：优先用 peer，peer 无法提取时回退到 Statement 关联的 Connection URL。
+     */
+    public static String extractDbInstance(Object statement, String peer) {
+        String instance = extractDbInstance(peer);
+        if (instance != null) {
+            return instance;
+        }
+        return extractDbInstanceFromUrl(getConnectionUrl(statement));
+    }
+
     @Advice.OnMethodExit(suppress = Throwable.class, onThrowable = Throwable.class)
     public static void onExit(
             @Advice.Enter Object span,
-            @Advice.Thrown Throwable thrown) {
+            @Advice.Thrown Throwable thrown,
+            @Advice.This Object statement) {
 
         if (span == null) return;
 
@@ -212,27 +279,73 @@ public class ExecuteAdvice {
 
             removeSql();
             removePeer();
+            removeParams(statement);
         } catch (ReflectiveOperationException e) {
             // swallow
         }
     }
 
-    private static String getSql() {
+    public static String getSql() {
         try {
             Class<?> holder = Class.forName(
                     "com.apm.agent.plugin.jdbc.JdbcSqlHolder",
                     true, ClassLoader.getSystemClassLoader());
             return (String) holder.getMethod("get").invoke(null);
         } catch (ReflectiveOperationException e) {
-            System.out.println("[DEBUG-JDBC-Exec] getSql reflective error: " + e);
             return null;
         } catch (Throwable t) {
-            System.out.println("[DEBUG-JDBC-Exec] getSql error: " + t);
             return null;
         }
     }
 
-    private static void removeSql() {
+    /**
+     * 将 PreparedStatement 绑定参数替换到 SQL 中的 ? 占位符，返回可读的完整 SQL。
+     */
+    public static String getSqlWithParams(Object statement, String sql) {
+        if (sql == null || !sql.contains("?")) {
+            return sql;
+        }
+        try {
+            Class<?> holder = Class.forName(
+                    "com.apm.agent.plugin.jdbc.JdbcParamHolder",
+                    true, ClassLoader.getSystemClassLoader());
+            @SuppressWarnings("unchecked")
+            java.util.Map<Integer, Object> params = (java.util.Map<Integer, Object>)
+                    holder.getMethod("get", Object.class).invoke(null, statement);
+            if (params == null || params.isEmpty()) {
+                return sql;
+            }
+            StringBuilder sb = new StringBuilder(sql.length() + 32);
+            int paramIndex = 1;
+            for (int i = 0; i < sql.length(); i++) {
+                char c = sql.charAt(i);
+                if (c == '?') {
+                    Object value = params.get(paramIndex++);
+                    sb.append(value != null ? value : "?");
+                } else {
+                    sb.append(c);
+                }
+            }
+            return sb.toString();
+        } catch (ReflectiveOperationException e) {
+            return sql;
+        } catch (Throwable t) {
+            return sql;
+        }
+    }
+
+    public static void removeParams(Object statement) {
+        try {
+            Class<?> holder = Class.forName(
+                    "com.apm.agent.plugin.jdbc.JdbcParamHolder",
+                    true, ClassLoader.getSystemClassLoader());
+            holder.getMethod("remove", Object.class).invoke(null, statement);
+        } catch (ReflectiveOperationException e) {
+            // swallow
+        }
+    }
+
+    public static void removeSql() {
         try {
             Class<?> holder = Class.forName(
                     "com.apm.agent.plugin.jdbc.JdbcSqlHolder",
@@ -243,7 +356,7 @@ public class ExecuteAdvice {
         }
     }
 
-    private static void removePeer() {
+    public static void removePeer() {
         try {
             Class<?> holder = Class.forName(
                     "com.apm.agent.plugin.jdbc.DatabasePeerHolder",

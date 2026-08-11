@@ -3,6 +3,8 @@ package com.apm.server.storage.h2;
 import com.apm.common.model.SpanDTO;
 import com.apm.common.model.TraceDTO;
 import com.apm.server.storage.spi.TraceStorage;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -317,30 +319,27 @@ public class H2TraceStorage implements TraceStorage {
                 .build();
     }
 
+    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+
     private Map<String, String> jsonToMap(String json) {
-        Map<String, String> map = new HashMap<>();
-        if (json == null || json.equals("{}")) return map;
-        json = json.substring(1, json.length() - 1);
-        for (String pair : json.split(",")) {
-            int idx = pair.indexOf("\":");
-            if (idx > 0) {
-                String key = pair.substring(1, idx);
-                String val = pair.substring(idx + 3, pair.length() - 1);
-                map.put(key, val);
-            }
+        if (json == null || json.equals("{}")) return new HashMap<>();
+        try {
+            return OBJECT_MAPPER.readValue(json, new TypeReference<Map<String, String>>() {
+            });
+        } catch (Exception e) {
+            logger.warn("Failed to parse tags JSON: {}", e.getMessage());
+            return new HashMap<>();
         }
-        return map;
     }
 
     private String mapToJson(Map<String, String> map) {
         if (map == null || map.isEmpty()) return "{}";
-        StringBuilder sb = new StringBuilder("{");
-        for (Map.Entry<String, String> e : map.entrySet()) {
-            sb.append("\"").append(e.getKey()).append("\":\"").append(e.getValue()).append("\",");
+        try {
+            return OBJECT_MAPPER.writeValueAsString(map);
+        } catch (Exception e) {
+            logger.warn("Failed to serialize tags: {}", e.getMessage());
+            return "{}";
         }
-        sb.setLength(sb.length() - 1);
-        sb.append("}");
-        return sb.toString();
     }
 
     private String logsToJson(List<SpanDTO.LogEventDTO> logs) {

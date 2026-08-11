@@ -18,14 +18,13 @@ public class PrepareStatementAdvice {
             @Advice.Origin("#t") String className,
             @Advice.Argument(0) String sql) {
         if (sql == null) return;
-        System.out.println("[DEBUG-JDBC-Prep] onEnter className=" + className + " method=" + methodName + " sql=" + sql);
         try {
             Class<?> holder = Class.forName(
                     "com.apm.agent.plugin.jdbc.JdbcSqlHolder",
                     true, ClassLoader.getSystemClassLoader());
             holder.getMethod("set", String.class).invoke(null, truncate(sql));
         } catch (ReflectiveOperationException e) {
-            System.err.println("[DEBUG-JDBC-Prep] ERROR: " + e.getClass().getSimpleName() + ": " + e.getMessage());
+            // ignore
         }
     }
 
@@ -34,7 +33,7 @@ public class PrepareStatementAdvice {
         // SQL 已存入 JdbcSqlHolder，等待 PreparedStatement.execute 时使用
     }
 
-    private static String truncate(String sql) {
+    public static String truncate(String sql) {
         if (sql == null) return "";
         return sql.length() > MAX_SQL_LENGTH ? sql.substring(0, MAX_SQL_LENGTH) + "..." : sql;
     }

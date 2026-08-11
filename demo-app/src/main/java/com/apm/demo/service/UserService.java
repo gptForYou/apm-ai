@@ -53,4 +53,50 @@ public class UserService {
         return jdbc.queryForList(
                 "SELECT id, name, email FROM users WHERE name LIKE ?", "%" + keyword + "%");
     }
+
+    /**
+     * 新增用户
+     */
+    public Map<String, Object> createUser(String name, String email) {
+        log.info("[UserService] 新增用户开始, name={}, email={}", name, email);
+        String userId = "U" + System.nanoTime() % 1000000;
+        jdbc.update("INSERT INTO users (id, name, email) VALUES (?, ?, ?)", userId, name, email);
+
+        Map<String, Object> result = jdbc.queryForMap(
+                "SELECT id, name, email, created_at FROM users WHERE id = ?", userId);
+        log.info("[UserService] 新增用户完成, userId={}", userId);
+        return result;
+    }
+
+    /**
+     * 修改用户
+     */
+    public Map<String, Object> updateUser(String userId, String name, String email) {
+        log.info("[UserService] 修改用户开始, userId={}", userId);
+        getUser(userId); // 校验用户存在
+
+        jdbc.update("UPDATE users SET name = ?, email = ? WHERE id = ?", name, email, userId);
+
+        Map<String, Object> result = jdbc.queryForMap(
+                "SELECT id, name, email, created_at FROM users WHERE id = ?", userId);
+        log.info("[UserService] 修改用户完成, userId={}", userId);
+        return result;
+    }
+
+    /**
+     * 删除用户（同时删除其订单）
+     */
+    public Map<String, Object> deleteUser(String userId) {
+        log.info("[UserService] 删除用户开始, userId={}", userId);
+        getUser(userId); // 校验用户存在
+
+        jdbc.update("DELETE FROM orders WHERE user_id = ?", userId);
+        int affected = jdbc.update("DELETE FROM users WHERE id = ?", userId);
+
+        Map<String, Object> result = new java.util.HashMap<>();
+        result.put("deleted", affected > 0);
+        result.put("userId", userId);
+        log.info("[UserService] 删除用户完成, userId={}, affected={}", userId, affected);
+        return result;
+    }
 }

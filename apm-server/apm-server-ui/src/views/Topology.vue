@@ -245,6 +245,14 @@ const renderChart = () => {
 const getNodeColor = (type) => {
   const colorMap = {
     DATABASE: '#1890ff',
+    MYSQL: '#1890ff',
+    MARIADB: '#1890ff',
+    POSTGRESQL: '#1890ff',
+    POSTGRES: '#1890ff',
+    ORACLE: '#1890ff',
+    SQLSERVER: '#1890ff',
+    SQLITE: '#1890ff',
+    H2: '#1890ff',
     HTTP: '#52c41a',
     RPC: '#722ed1',
     MQ: '#fa8c16',

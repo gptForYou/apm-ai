@@ -54,8 +54,8 @@ public class TopologyAnalyzer {
             }
 
             String targetName = resolveTargetName(span, targetId);
-            graph.addNode(sourceId, sourceId, inferNodeType(span.getSpanLayer(), true), true);
-            graph.addNode(targetId, targetName, inferNodeType(span.getSpanLayer(), false), false);
+            graph.addNode(sourceId, sourceId, inferNodeType(span, true), true);
+            graph.addNode(targetId, targetName, inferNodeType(span, false), false);
 
             long latency = span.getEndTime() - span.getStartTime();
             graph.addEdge(sourceId, targetId, latency, span.isError());
@@ -90,12 +90,20 @@ public class TopologyAnalyzer {
         return peer;
     }
 
-    private String inferNodeType(String spanLayer, boolean isSource) {
+    private String inferNodeType(SpanDTO span, boolean isSource) {
+        String spanLayer = span.getSpanLayer();
         if (spanLayer == null) {
             return isSource ? "SERVICE" : "UNKNOWN";
         }
         switch (spanLayer) {
             case "DATABASE":
+                // 数据库节点类型使用 db.type 标签（mysql/oracle/h2 等），统一大写展示
+                if (!isSource && span.getTags() != null) {
+                    String dbType = span.getTags().get("db.type");
+                    if (dbType != null && !dbType.isEmpty()) {
+                        return dbType.toUpperCase();
+                    }
+                }
                 return "DATABASE";
             case "HTTP":
                 return "HTTP";
@@ -128,13 +136,31 @@ public class TopologyAnalyzer {
                 node = new NodeDTO(id, name, type, isReal, 0);
                 nodes.put(id, node);
             } else {
-                // 数据库节点更新为更友好的展示名
-                if (!node.isReal() && type.equals("DATABASE")) {
+                // 数据库节点更新为更友好的展示名（节点类型可能是 mysql/oracle/h2 等）
+                if (!node.isReal() && isDatabaseType(type)) {
                     node.setName(name);
                 }
             }
             if (isReal) {
                 node.setReal(true);
+            }
+        }
+
+        private boolean isDatabaseType(String type) {
+            if (type == null) return false;
+            switch (type.toLowerCase()) {
+                case "database":
+                case "mysql":
+                case "oracle":
+                case "h2":
+                case "postgresql":
+                case "postgres":
+                case "sqlserver":
+                case "sqlite":
+                case "mariadb":
+                    return true;
+                default:
+                    return false;
             }
         }
 

@@ -4,6 +4,8 @@ import com.apm.agent.config.AgentConfig;
 import com.apm.agent.plugin.ApmPlugin;
 import com.apm.agent.plugin.jdbc.ExecuteAdvice;
 import com.apm.agent.plugin.jdbc.PrepareStatementAdvice;
+import com.apm.agent.plugin.jdbc.SetParamAdvice;
+import com.apm.agent.plugin.jdbc.StatementExecuteAdvice;
 import com.apm.agent.reporter.GRPCReporter;
 import net.bytebuddy.agent.builder.AgentBuilder;
 import net.bytebuddy.asm.Advice;
@@ -65,8 +67,10 @@ public class MysqlPlugin implements ApmPlugin {
                                     .and(ElementMatchers.takesArgument(0, String.class))));
                 })
                 // 2. 拦截 Connection.prepareStatement 捕获 SQL
+                //    MySQL 8.x 的 Connection 实现类是 com.mysql.cj.jdbc.ConnectionImpl（以 Impl 结尾），
+                //    5.x 是 com.mysql.jdbc.Connection（以 Connection 结尾），用 hasSuperType 统一匹配
                 .type(ElementMatchers.nameStartsWith("com.mysql.")
-                        .and(ElementMatchers.nameEndsWith("Connection")))
+                        .and(ElementMatchers.hasSuperType(ElementMatchers.named("java.sql.Connection"))))
                 .transform((builder, typeDesc, cl, pd) -> {
                     if (isOldBytecode(typeDesc, cl)) {
                         return builder;
@@ -77,6 +81,7 @@ public class MysqlPlugin implements ApmPlugin {
                                     .and(ElementMatchers.takesArgument(0, String.class))));
                 })
                 // 3. 拦截 PreparedStatement.execute* 创建 Span
+                //    排除 executeInternal（executeQuery 内部调用它，会重复创建嵌套 Span）
                 .type(ElementMatchers.nameStartsWith("com.mysql.")
                         .and(ElementMatchers.nameEndsWith("PreparedStatement")))
                 .transform((builder, typeDesc, cl, pd) -> {
@@ -84,7 +89,33 @@ public class MysqlPlugin implements ApmPlugin {
                         return builder;
                     }
                     return builder.visit(Advice.to(ExecuteAdvice.class)
-                            .on(ElementMatchers.nameStartsWith("execute")));
+                                    .on(ElementMatchers.nameStartsWith("execute")
+                                            .and(ElementMatchers.not(ElementMatchers.nameStartsWith("executeLarge")))
+                                            .and(ElementMatchers.not(ElementMatchers.named("executeInternal")))
+                                            .and(ElementMatchers.not(ElementMatchers.named("executeUpdateInternal")))
+                                            .and(ElementMatchers.not(ElementMatchers.named("executeBatchInternal")))))
+                            .visit(Advice.to(SetParamAdvice.class)
+                                    .on(ElementMatchers.nameStartsWith("set")
+                                            .and(ElementMatchers.not(ElementMatchers.named("setNull")))
+                                            .and(ElementMatchers.takesArguments(2))
+                                            .and(ElementMatchers.takesArgument(0, int.class))));
+                })
+                // 4. 拦截 Statement.executeQuery(String)/executeUpdate(String) 创建 Span
+                //    JdbcTemplate.queryForList(sql)/update(sql) 无参重载走 createStatement 路径，
+                //    SQL 直接作为方法参数传入，由 StatementExecuteAdvice 处理。
+                //    takesArguments(1)+takesArgument(0,String.class) 精确匹配公开入口，
+                //    自动排除 executeBatch/executeUpdateInternal 等内部方法。
+                .type(ElementMatchers.nameStartsWith("com.mysql.")
+                        .and(ElementMatchers.nameEndsWith("StatementImpl")))
+                .transform((builder, typeDesc, cl, pd) -> {
+                    if (isOldBytecode(typeDesc, cl)) {
+                        return builder;
+                    }
+                    return builder.visit(Advice.to(StatementExecuteAdvice.class)
+                            .on(ElementMatchers.nameStartsWith("execute")
+                                    .and(ElementMatchers.takesArguments(1))
+                                    .and(ElementMatchers.takesArgument(0, String.class))
+                                    .and(ElementMatchers.not(ElementMatchers.nameStartsWith("executeLarge")))));
                 })
                 .with(new AgentBuilder.Listener() {
                     @Override
