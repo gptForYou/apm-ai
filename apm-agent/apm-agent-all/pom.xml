@@ -42,11 +42,6 @@
         </dependency>
         <dependency>
             <groupId>com.apm</groupId>
-            <artifactId>plugin-h2</artifactId>
-            <version>${project.version}</version>
-        </dependency>
-        <dependency>
-            <groupId>com.apm</groupId>
             <artifactId>plugin-service</artifactId>
             <version>${project.version}</version>
         </dependency>
