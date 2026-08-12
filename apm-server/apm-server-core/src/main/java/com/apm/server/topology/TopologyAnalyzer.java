@@ -112,6 +112,13 @@ public class TopologyAnalyzer {
             case "MQ":
                 return "MQ";
             case "CACHE":
+                // 缓存节点类型使用 db.type 标签（redis 等），统一大写展示
+                if (!isSource && span.getTags() != null) {
+                    String dbType = span.getTags().get("db.type");
+                    if (dbType != null && !dbType.isEmpty()) {
+                        return dbType.toUpperCase();
+                    }
+                }
                 return "CACHE";
             default:
                 return isSource ? "SERVICE" : "UNKNOWN";

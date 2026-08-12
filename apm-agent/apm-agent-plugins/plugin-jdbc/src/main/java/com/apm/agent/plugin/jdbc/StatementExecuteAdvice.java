@@ -29,6 +29,11 @@ public class StatementExecuteAdvice {
             String opType = ExecuteAdvice.extractOp(sql);
             String operationName = opType + ":JDBC";
 
+            boolean dup = ExecuteAdvice.isDuplicateDbSpan(operationName, sql);
+            if (dup) {
+                return null;
+            }
+
             Class<?> tcClass = Class.forName(TC_CLASS, false, ClassLoader.getSystemClassLoader());
             Object span = tcClass.getMethod(TC_CREATE_EXIT, String.class, String.class, String.class)
                     .invoke(null, operationName, "DATABASE", peer);

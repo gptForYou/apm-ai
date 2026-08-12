@@ -71,6 +71,20 @@ public class TraceContext {
         return stack.peek();
     }
 
+    /**
+     * 检查 Span 栈中是否存在指定 operationName 的活跃 Span（从栈顶向下查找）。
+     * 用于 JDBC 插件防重入：同一次执行链中嵌套触发的重复 DB 调用会被跳过。
+     */
+    public static boolean hasActiveSpanWithOpName(String operationName) {
+        Deque<Span> stack = SPAN_STACK.get();
+        for (Span span : stack) {
+            if (span.getOperationName().equals(operationName)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static String getTraceId() {
         return TRACE_ID.get();
     }

@@ -82,9 +82,10 @@ public class OraclePlugin implements ApmPlugin {
                                     .and(ElementMatchers.takesArgument(0, String.class))));
                 })
                 // 3. 拦截 PreparedStatement.execute* 创建 Span + setXxx 捕获参数
-                //    排除内部方法（executeLarge*/executeInternal）避免嵌套重复 Span
+                //    排除内部方法（executeLarge*/executeInternal/executeForDescribe）避免嵌套重复 Span
                 .type(ElementMatchers.nameStartsWith("oracle.jdbc.")
-                        .and(ElementMatchers.hasSuperType(ElementMatchers.named("java.sql.PreparedStatement"))))
+                        .and(ElementMatchers.hasSuperType(ElementMatchers.named("java.sql.PreparedStatement")))
+                        .and(ElementMatchers.not(ElementMatchers.nameContains("Wrapper"))))
                 .transform((builder, typeDesc, cl, pd) -> {
                     if (isOldBytecode(typeDesc, cl)) {
                         return builder;
@@ -94,7 +95,9 @@ public class OraclePlugin implements ApmPlugin {
                                             .and(ElementMatchers.not(ElementMatchers.nameStartsWith("executeLarge")))
                                             .and(ElementMatchers.not(ElementMatchers.named("executeInternal")))
                                             .and(ElementMatchers.not(ElementMatchers.named("executeUpdateInternal")))
-                                            .and(ElementMatchers.not(ElementMatchers.named("executeBatchInternal")))))
+                                            .and(ElementMatchers.not(ElementMatchers.named("executeBatchInternal")))
+                                            .and(ElementMatchers.not(ElementMatchers.named("executeForDescribe")))
+                                            .and(ElementMatchers.not(ElementMatchers.named("executeForRows")))))
                             .visit(Advice.to(SetParamAdvice.class)
                                     .on(ElementMatchers.nameStartsWith("set")
                                             .and(ElementMatchers.not(ElementMatchers.named("setNull")))

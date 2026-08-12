@@ -19,7 +19,6 @@ public class ExecuteAdvice {
     @Advice.OnMethodEnter(suppress = Throwable.class)
     public static Object onEnter(
             @Advice.Origin("#m") String methodName,
-            @Advice.Origin("#t") String className,
             @Advice.This Object statement) {
 
         if (!methodName.startsWith("execute")) {
@@ -32,6 +31,12 @@ public class ExecuteAdvice {
             String peer = getPeer(statement);
             String opType = extractOp(sql);
             String operationName = opType + ":JDBC";
+
+            // 防重入：当前活跃 span 若已是同一 SQL 的 DB span，则跳过（避免父类+子类/包装类重复织入导致重复 Span）
+            boolean dup = isDuplicateDbSpan(operationName, sql);
+            if (dup) {
+                return null;
+            }
 
             Class<?> tcClass = Class.forName(TC_CLASS, false, ClassLoader.getSystemClassLoader());
             Object span = tcClass.getMethod(TC_CREATE_EXIT, String.class, String.class, String.class)
@@ -70,6 +75,36 @@ public class ExecuteAdvice {
         if (u.startsWith("UPDATE")) return "JDBC:UPDATE";
         if (u.startsWith("DELETE")) return "JDBC:DELETE";
         return "JDBC:EXECUTE";
+    }
+
+    /**
+     * 判断当前链路中是否已存在相同的 DB Span。
+     * 多个 JDBC 插件/继承链类同时织入同一 execute 方法时，可能创建重复 Span。
+     * 若 Span 栈中已有相同 operationName 的活跃 DB Span（含同 SQL），视为重复并跳过。
+     */
+    public static boolean isDuplicateDbSpan(String operationName, String sql) {
+        try {
+            Class<?> tcClass = Class.forName(TC_CLASS, false, ClassLoader.getSystemClassLoader());
+            boolean hasOp = (Boolean) tcClass.getMethod("hasActiveSpanWithOpName", String.class)
+                    .invoke(null, operationName);
+            if (!hasOp) {
+                return false;
+            }
+            Object active = tcClass.getMethod("activeSpan").invoke(null);
+            if (active == null) {
+                return false;
+            }
+            java.util.Map<?, ?> tags = (java.util.Map<?, ?>) active.getClass().getMethod("getTags").invoke(active);
+            Object existingSql = tags.get("db.statement");
+            if (existingSql == null || sql == null) {
+                return true;
+            }
+            return existingSql.equals(sql);
+        } catch (ReflectiveOperationException e) {
+            return false;
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     /**

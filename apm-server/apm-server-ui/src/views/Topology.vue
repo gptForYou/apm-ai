@@ -257,6 +257,7 @@ const getNodeColor = (type) => {
     RPC: '#722ed1',
     MQ: '#fa8c16',
     CACHE: '#eb2f96',
+    REDIS: '#d4380d',
     UNKNOWN: '#bfbfbf'
   }
   return colorMap[type] || '#faad14'

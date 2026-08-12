@@ -64,7 +64,8 @@ public class JdbcPlugin implements ApmPlugin {
                         .and(ElementMatchers.not(ElementMatchers.nameStartsWith("java")))
                         .and(ElementMatchers.not(ElementMatchers.nameStartsWith("com.zaxxer.hikari")))
                         .and(ElementMatchers.not(ElementMatchers.nameStartsWith("com.mysql.")))
-                        .and(ElementMatchers.not(ElementMatchers.nameStartsWith("org.h2."))))
+                        .and(ElementMatchers.not(ElementMatchers.nameStartsWith("org.h2.")))
+                        .and(ElementMatchers.not(ElementMatchers.nameStartsWith("oracle.jdbc."))))
                 .transform((builder, typeDesc, cl, pd) -> {
                     if (isOldBytecode(typeDesc, cl)) {
                         return builder;
@@ -79,7 +80,8 @@ public class JdbcPlugin implements ApmPlugin {
                         .and(ElementMatchers.hasSuperType(ElementMatchers.named("java.sql.Driver")))
                         .and(ElementMatchers.not(ElementMatchers.nameStartsWith("java")))
                         .and(ElementMatchers.not(ElementMatchers.nameStartsWith("com.mysql.")))
-                        .and(ElementMatchers.not(ElementMatchers.nameStartsWith("org.h2."))))
+                        .and(ElementMatchers.not(ElementMatchers.nameStartsWith("org.h2.")))
+                        .and(ElementMatchers.not(ElementMatchers.nameStartsWith("oracle.jdbc."))))
                 .transform((builder, typeDesc, cl, pd) -> {
                     if (isOldBytecode(typeDesc, cl)) {
                         return builder;
@@ -94,7 +96,8 @@ public class JdbcPlugin implements ApmPlugin {
                         .and(ElementMatchers.not(ElementMatchers.nameStartsWith("java")))
                         .and(ElementMatchers.not(ElementMatchers.nameStartsWith("com.zaxxer.hikari")))
                         .and(ElementMatchers.not(ElementMatchers.nameStartsWith("com.mysql.")))
-                        .and(ElementMatchers.not(ElementMatchers.nameStartsWith("org.h2."))))
+                        .and(ElementMatchers.not(ElementMatchers.nameStartsWith("org.h2.")))
+                        .and(ElementMatchers.not(ElementMatchers.nameStartsWith("oracle.jdbc."))))
                 .transform((builder, typeDesc, cl, pd) -> {
                     if (isOldBytecode(typeDesc, cl)) {
                         return builder;
