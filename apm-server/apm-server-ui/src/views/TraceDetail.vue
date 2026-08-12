@@ -2,7 +2,7 @@
   <div>
     <a-page-header title="Trace 详情" :sub-title="traceId" @back="$router.push('/')" />
 
-    <a-card v-if="trace" style="margin-top: 16px">
+    <a-card v-if="trace" :bordered="false" style="margin-top: 16px; border: 1px solid #21262d; border-radius: 12px">
       <a-descriptions :column="4" bordered size="small">
         <a-descriptions-item label="Trace ID">{{ trace.traceId }}</a-descriptions-item>
         <a-descriptions-item label="总耗时">{{ trace.duration }}ms</a-descriptions-item>
@@ -164,7 +164,7 @@ onMounted(fetchTrace)
   color: #ff4d4f;
 }
 .duration {
-  color: #888;
+  color: #8b949e;
   font-size: 12px;
   flex-shrink: 0;
   min-width: 70px;
@@ -186,11 +186,11 @@ onMounted(fetchTrace)
 }
 .detail-footer {
   margin-top: 16px;
-  text-align: right;
+  text-align: center;
 }
 .error-stack {
-  background: #fafafa;
-  border: 1px solid #eee;
+  background: #1c2333;
+  border: 1px solid #21262d;
   border-radius: 4px;
   padding: 12px;
   font-size: 12px;
@@ -199,6 +199,7 @@ onMounted(fetchTrace)
   margin: 0;
   white-space: pre-wrap;
   word-break: break-all;
+  color: #c9d1d9;
 }
 </style>
 
@@ -219,6 +220,7 @@ onMounted(fetchTrace)
   display: flex;
   flex-direction: column;
   border-radius: 0;
+  background-color: #161b22;
 }
 .detail-fullscreen .ant-modal-body {
   flex: 1;

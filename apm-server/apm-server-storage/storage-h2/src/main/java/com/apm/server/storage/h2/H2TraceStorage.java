@@ -360,4 +360,43 @@ public class H2TraceStorage implements TraceStorage {
                 "WHERE span_type = 'ENTRY' AND start_time >= ?";
         return jdbc.queryForList(sql, String.class, startTime);
     }
+
+    @Override
+    public long countTraces(String serviceName, long startTime, long endTime,
+                            String traceIdFilter, String endpointFilter, Boolean errorFilter,
+                            long minDuration, long maxDuration) {
+        StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM apm_span WHERE span_type = 'ENTRY'");
+        List<Object> params = new ArrayList<>();
+
+        if (serviceName != null && !serviceName.trim().isEmpty()) {
+            sql.append(" AND service_name = ?");
+            params.add(serviceName);
+        }
+        sql.append(" AND start_time >= ? AND start_time <= ?");
+        params.add(startTime);
+        params.add(endTime);
+
+        if (traceIdFilter != null && !traceIdFilter.trim().isEmpty()) {
+            sql.append(" AND trace_id LIKE ?");
+            params.add("%" + traceIdFilter + "%");
+        }
+        if (endpointFilter != null && !endpointFilter.trim().isEmpty()) {
+            sql.append(" AND operation_name LIKE ?");
+            params.add("%" + endpointFilter + "%");
+        }
+        if (errorFilter != null) {
+            sql.append(" AND has_error = ?");
+            params.add(errorFilter ? 1 : 0);
+        }
+        if (minDuration > 0) {
+            sql.append(" AND duration >= ?");
+            params.add(minDuration);
+        }
+        if (maxDuration > 0) {
+            sql.append(" AND duration <= ?");
+            params.add(maxDuration);
+        }
+
+        return jdbc.queryForObject(sql.toString(), Long.class, params.toArray());
+    }
 }

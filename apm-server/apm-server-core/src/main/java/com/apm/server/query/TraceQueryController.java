@@ -57,9 +57,12 @@ public class TraceQueryController {
                 ? storage.queryTraces(service, start, end, limit, offset, traceId, endpoint, errorFilter, minDur, maxDur, sort, order)
                 : storage.queryAllTraces(start, end, limit, offset, traceId, endpoint, errorFilter, minDur, maxDur, sort, order);
 
+        long total = storage.countTraces(service, start, end,
+                traceId, endpoint, errorFilter, minDur, maxDur);
+
         Map<String, Object> result = new HashMap<>();
         result.put("traces", traces);
-        result.put("total", traces.size());
+        result.put("total", total);
         return ResponseEntity.ok(result);
     }
 

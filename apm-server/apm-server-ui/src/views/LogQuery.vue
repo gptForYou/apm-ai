@@ -1,7 +1,9 @@
 <template>
   <div>
-    <h2 style="margin-top: 0">日志查询</h2>
-    <a-card title="日志列表">
+    <div class="page-head">
+      <h2 style="margin-top: 0">日志查询</h2>
+    </div>
+    <a-card :bordered="false" title="日志检索" class="query-card">
       <template #extra>
         <a-form layout="inline" class="search-form">
           <a-form-item label="日志级别">
@@ -27,7 +29,9 @@
           </a-form-item>
           <a-form-item>
             <a-space>
-              <a-button type="primary" @click="fetchLogs">查询</a-button>
+              <a-button type="primary" @click="fetchLogs">
+                <i class="fas fa-search" style="margin-right: 6px"></i>查询
+              </a-button>
               <a-button @click="reset">重置</a-button>
             </a-space>
           </a-form-item>
@@ -41,7 +45,7 @@
         :loading="loading"
         size="small"
         :scroll="{ x: 'max-content' }"
-        :pagination="{ pageSize: 50 }"
+        :pagination="pagination"
       >
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'level'">
@@ -95,6 +99,13 @@ const traceIdQuery = ref('')
 const logs = ref([])
 const loading = ref(false)
 
+const pagination = ref({
+  pageSize: 50,
+  showSizeChanger: true,
+  pageSizeOptions: ['20', '50', '100', '200'],
+  showTotal: (total) => `共 ${total} 条`
+})
+
 const stackVisible = ref(false)
 const currentStack = ref('')
 
@@ -146,7 +157,7 @@ const columns = [
 ]
 
 const levelColor = (lvl) => {
-  const map = { DEBUG: 'default', INFO: 'blue', WARN: 'orange', ERROR: 'red' }
+  const map = { DEBUG: 'default', INFO: 'green', WARN: 'orange', ERROR: 'red' }
   return map[lvl] || 'default'
 }
 
@@ -160,6 +171,7 @@ const fetchLogs = async () => {
     if (traceIdQuery.value) params.traceId = traceIdQuery.value
     const res = await axios.get('/api/logs', { params })
     logs.value = res.data.logs || []
+    pagination.value.total = res.data.total
   } catch (e) {
     console.error(e)
     logs.value = []
@@ -191,20 +203,43 @@ onMounted(fetchLogs)
   white-space: normal;
   font-family: 'Consolas', 'Courier New', monospace;
   font-size: 12px;
+  color: #c9d1d9;
 }
 .log-error {
-  color: #ff4d4f;
+  color: #ff5252;
 }
 .search-form {
   gap: 4px;
   row-gap: 8px;
   flex-wrap: wrap;
 }
+
+.page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.page-head h2 {
+  display: inline;
+  background: linear-gradient(90deg, #ffb74d, #ff7ab6);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.query-card {
+  border: 1px solid #21262d;
+  border-radius: 12px;
+}
 </style>
 
 <style>
 .stack-modal {
   max-width: 100%;
+}
+.stack-modal .ant-modal-content {
+  background-color: #1c2333;
 }
 .stack-content {
   margin: 0;
@@ -215,5 +250,6 @@ onMounted(fetchLogs)
   font-family: 'Consolas', 'Courier New', monospace;
   font-size: 12px;
   line-height: 1.5;
+  color: #e6edf3;
 }
 </style>

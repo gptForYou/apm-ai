@@ -65,6 +65,13 @@ public interface TraceStorage {
                                   String sortField, String sortOrder);
 
     /**
+     * 统计符合条件的 Trace 总数
+     */
+    long countTraces(String serviceName, long startTime, long endTime,
+                     String traceIdFilter, String endpointFilter, Boolean errorFilter,
+                     long minDuration, long maxDuration);
+
+    /**
      * 初始化存储（建表等）
      */
     void init();

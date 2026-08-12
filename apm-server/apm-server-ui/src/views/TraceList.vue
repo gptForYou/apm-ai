@@ -1,86 +1,100 @@
 <template>
   <div>
-    <h2 style="margin-top: 0">链路追踪</h2>
-    <a-card title="Trace 列表">
-      <template #extra>
-        <a-form layout="inline" :model="query" class="search-form">
-          <a-form-item label="服务名">
-            <a-input
-              v-model:value="serviceName"
-              placeholder="留空查全部"
-              style="width: 130px"
-              allow-clear
-            />
-          </a-form-item>
-          <a-form-item label="Trace ID">
-            <a-input
-              v-model:value="traceIdQuery"
-              placeholder="Trace ID"
-              style="width: 160px"
-              allow-clear
-            />
-          </a-form-item>
-          <a-form-item label="Endpoint">
-            <a-input
-              v-model:value="endpointQuery"
-              placeholder="操作名模糊搜索"
-              style="width: 170px"
-              allow-clear
-            />
-          </a-form-item>
-          <a-form-item label="状态">
-            <a-select v-model:value="status" placeholder="全部" style="width: 100px" allow-clear>
-              <a-select-option value="error">错误</a-select-option>
-              <a-select-option value="ok">正常</a-select-option>
-            </a-select>
-          </a-form-item>
-          <a-form-item label="耗时(ms)">
-            <a-space>
-              <a-input-number
-                v-model:value="minDuration"
-                :min="0"
-                placeholder="最小"
-                style="width: 90px"
+    <div class="page-head">
+      <h2 style="margin-top: 0">链路追踪</h2>
+    </div>
+    <a-card :bordered="false" title="链路查询" class="query-card">
+      <a-form layout="vertical" :model="query" class="search-form">
+        <a-row :gutter="24">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
+            <a-form-item label="服务名">
+              <a-input
+                v-model:value="serviceName"
+                placeholder="留空查全部"
+                allow-clear
               />
-              <span style="color: #999">~</span>
-              <a-input-number
-                v-model:value="maxDuration"
-                :min="0"
-                placeholder="最大"
-                style="width: 90px"
+            </a-form-item>
+          </a-col>
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
+            <a-form-item label="Trace ID">
+              <a-input
+                v-model:value="traceIdQuery"
+                placeholder="Trace ID"
+                allow-clear
               />
-            </a-space>
-          </a-form-item>
-          <a-form-item label="排序">
-            <a-space>
-              <a-select v-model:value="sort" style="width: 110px">
-                <a-select-option value="startTime">按时间</a-select-option>
-                <a-select-option value="duration">按耗时</a-select-option>
+            </a-form-item>
+          </a-col>
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
+            <a-form-item label="Endpoint">
+              <a-input
+                v-model:value="endpointQuery"
+                placeholder="操作名模糊搜索"
+                allow-clear
+              />
+            </a-form-item>
+          </a-col>
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
+            <a-form-item label="状态">
+              <a-select v-model:value="status" placeholder="全部" allow-clear>
+                <a-select-option value="error">错误</a-select-option>
+                <a-select-option value="ok">正常</a-select-option>
               </a-select>
-              <a-select v-model:value="order" style="width: 90px">
-                <a-select-option value="desc">降序</a-select-option>
-                <a-select-option value="asc">升序</a-select-option>
-              </a-select>
-            </a-space>
-          </a-form-item>
-          <a-form-item label="条数">
-            <a-select v-model:value="limit" style="width: 90px">
-              <a-select-option :value="20">20 条</a-select-option>
-              <a-select-option :value="50">50 条</a-select-option>
-              <a-select-option :value="100">100 条</a-select-option>
-              <a-select-option :value="200">200 条</a-select-option>
-            </a-select>
-          </a-form-item>
-          <a-form-item>
-            <a-space>
-              <a-button type="primary" @click="fetchTraces">查询</a-button>
-              <a-button @click="reset">重置</a-button>
-            </a-space>
-          </a-form-item>
-        </a-form>
-      </template>
+            </a-form-item>
+          </a-col>
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
+            <a-form-item label="耗时(ms)">
+              <a-space style="width: 100%">
+                <a-input-number
+                  v-model:value="minDuration"
+                  :min="0"
+                  placeholder="最小"
+                  style="width: 100%"
+                />
+                <span style="color: #8b949e">~</span>
+                <a-input-number
+                  v-model:value="maxDuration"
+                  :min="0"
+                  placeholder="最大"
+                  style="width: 100%"
+                />
+              </a-space>
+            </a-form-item>
+          </a-col>
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
+            <a-form-item label="排序">
+              <a-space style="width: 100%">
+                <a-select v-model:value="sort" style="width: 100%">
+                  <a-select-option value="startTime">按时间</a-select-option>
+                  <a-select-option value="duration">按耗时</a-select-option>
+                </a-select>
+                <a-select v-model:value="order" style="width: 100%">
+                  <a-select-option value="desc">降序</a-select-option>
+                  <a-select-option value="asc">升序</a-select-option>
+                </a-select>
+              </a-space>
+            </a-form-item>
+          </a-col>
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
+            <a-form-item label="操作">
+              <a-space style="width: 100%">
+                <a-button type="primary" block @click="fetchTraces">
+                  <i class="fas fa-search" style="margin-right: 6px"></i>查询
+                </a-button>
+                <a-button block @click="reset">重置</a-button>
+              </a-space>
+            </a-form-item>
+          </a-col>
+        </a-row>
+      </a-form>
 
-      <a-table :dataSource="traces" :columns="columns" rowKey="traceId" :loading="loading">
+      <a-table
+        :dataSource="traces"
+        :columns="columns"
+        rowKey="traceId"
+        :loading="loading"
+        :pagination="pagination"
+        @change="onTableChange"
+      >
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'traceId'">
             <router-link :to="`/trace/${record.traceId}`">{{ record.traceId }}</router-link>
@@ -119,6 +133,21 @@ const limit = ref(50)
 const traces = ref([])
 const loading = ref(false)
 
+const pagination = ref({
+  pageSize: limit.value,
+  current: 1,
+  showSizeChanger: true,
+  pageSizeOptions: ['20', '50', '100', '200'],
+  showTotal: (total) => `共 ${total} 条`
+})
+
+const onTableChange = (pag) => {
+  limit.value = pag.pageSize
+  pagination.value.pageSize = pag.pageSize
+  pagination.value.current = pag.current || 1
+  fetchTraces()
+}
+
 const columns = [
   { title: 'Endpoint', key: 'endpoint', dataIndex: 'endpoint' },
   { title: '服务', key: 'serviceName', dataIndex: 'serviceName' },
@@ -142,6 +171,7 @@ const fetchTraces = async () => {
     if (maxDuration.value) params.maxDuration = maxDuration.value
     const res = await axios.get('/api/traces', { params })
     traces.value = res.data.traces || []
+    pagination.value.total = res.data.total
   } catch (e) {
     console.error(e)
   } finally {
@@ -169,8 +199,21 @@ onMounted(fetchTraces)
 
 <style scoped>
 .search-form {
-  gap: 4px;
-  row-gap: 8px;
-  flex-wrap: wrap;
+  row-gap: 0;
+  margin-bottom: 4px;
+}
+
+.search-form .ant-form-item {
+  margin-bottom: 16px;
+}
+
+.search-form .ant-space {
+  display: flex;
+  align-items: center;
+}
+
+.query-card {
+  border: 1px solid #21262d;
+  border-radius: 12px;
 }
 </style>

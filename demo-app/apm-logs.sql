@@ -135,3 +135,51 @@ INSERT INTO apm_log (log_time, service, trace_id, span_id, level, logger, thread
 INSERT INTO apm_log (log_time, service, trace_id, span_id, level, logger, thread, message, throwable) VALUES ('2026-08-12 09:31:39.826', 'unknown-service', '', '', 'INFO', 'org.springframework.boot.autoconfigure.logging.ConditionEvaluationReportLoggingListener', 'main', ' \n \nError starting ApplicationContext. To display the conditions report re-run your application with ''debug'' enabled.', '');
 INSERT INTO apm_log (log_time, service, trace_id, span_id, level, logger, thread, message, throwable) VALUES ('2026-08-12 09:31:39.843', 'unknown-service', '', '', 'ERROR', 'org.springframework.boot.diagnostics.LoggingFailureAnalysisReporter', 'main', ' \n \n*************************** \nAPPLICATION FAILED TO START \n*************************** \n \nDescription: \n \nWeb server failed to start. Port 8080 was already in use. \n \nAction: \n \nIdentify and stop the process that''s listening on port 8080 or configure this application to listen on another port. \n', '');
 INSERT INTO apm_log (log_time, service, trace_id, span_id, level, logger, thread, message, throwable) VALUES ('2026-08-12 09:31:39.844', 'unknown-service', '', '', 'ERROR', 'org.springframework.boot.diagnostics.LoggingFailureAnalysisReporter', 'main', ' \n \n*************************** \nAPPLICATION FAILED TO START \n*************************** \n \nDescription: \n \nWeb server failed to start. Port 8080 was already in use. \n \nAction: \n \nIdentify and stop the process that''s listening on port 8080 or configure this application to listen on another port. \n', '');
+-- APM Log4j2 collected log table
+CREATE TABLE IF NOT EXISTS apm_log (
+  id          BIGINT AUTO_INCREMENT PRIMARY KEY,
+  log_time    DATETIME NOT NULL,
+  service     VARCHAR(128),
+  trace_id    VARCHAR(64),
+  span_id     VARCHAR(64),
+  level       VARCHAR(16),
+  logger      VARCHAR(255),
+  thread      VARCHAR(128),
+  message     TEXT,
+  throwable   TEXT
+);
+INSERT INTO apm_log (log_time, service, trace_id, span_id, level, logger, thread, message, throwable) VALUES ('2026-08-12 23:28:28.117', 'demo-app', '', '', 'INFO', 'com.apm.demo.DemoApplication', 'main', 'Starting DemoApplication v1.0.0 using Java 1.8.0_301 on localhost with PID 7037 (/Users/moshi/IdeaProjects/apm/demo-app/target/demo-app-1.0.0.jar started by moshi in /Users/moshi/IdeaProjects/apm/demo-app)', '');
+INSERT INTO apm_log (log_time, service, trace_id, span_id, level, logger, thread, message, throwable) VALUES ('2026-08-12 23:28:28.137', 'demo-app', '', '', 'INFO', 'com.apm.demo.DemoApplication', 'main', 'Starting DemoApplication v1.0.0 using Java 1.8.0_301 on localhost with PID 7037 (/Users/moshi/IdeaProjects/apm/demo-app/target/demo-app-1.0.0.jar started by moshi in /Users/moshi/IdeaProjects/apm/demo-app)', '');
+INSERT INTO apm_log (log_time, service, trace_id, span_id, level, logger, thread, message, throwable) VALUES ('2026-08-12 23:28:28.144', 'demo-app', '', '', 'INFO', 'com.apm.demo.DemoApplication', 'main', 'The following 1 profile is active: "mysql"', '');
+INSERT INTO apm_log (log_time, service, trace_id, span_id, level, logger, thread, message, throwable) VALUES ('2026-08-12 23:28:28.144', 'demo-app', '', '', 'INFO', 'com.apm.demo.DemoApplication', 'main', 'The following 1 profile is active: "mysql"', '');
+INSERT INTO apm_log (log_time, service, trace_id, span_id, level, logger, thread, message, throwable) VALUES ('2026-08-12 23:28:29.430', 'demo-app', '', '', 'INFO', 'org.springframework.boot.web.embedded.tomcat.TomcatWebServer', 'main', 'Tomcat initialized with port(s): 8080 (http)', '');
+INSERT INTO apm_log (log_time, service, trace_id, span_id, level, logger, thread, message, throwable) VALUES ('2026-08-12 23:28:29.431', 'demo-app', '', '', 'INFO', 'org.springframework.boot.web.embedded.tomcat.TomcatWebServer', 'main', 'Tomcat initialized with port(s): 8080 (http)', '');
+INSERT INTO apm_log (log_time, service, trace_id, span_id, level, logger, thread, message, throwable) VALUES ('2026-08-12 23:28:29.441', 'demo-app', '', '', 'INFO', 'org.apache.coyote.http11.Http11NioProtocol', 'main', 'Initializing ProtocolHandler ["http-nio-8080"]', '');
+INSERT INTO apm_log (log_time, service, trace_id, span_id, level, logger, thread, message, throwable) VALUES ('2026-08-12 23:28:29.444', 'demo-app', '', '', 'INFO', 'org.apache.catalina.core.StandardService', 'main', 'Starting service [Tomcat]', '');
+INSERT INTO apm_log (log_time, service, trace_id, span_id, level, logger, thread, message, throwable) VALUES ('2026-08-12 23:28:29.444', 'demo-app', '', '', 'INFO', 'org.apache.catalina.core.StandardEngine', 'main', 'Starting Servlet engine: [Apache Tomcat/9.0.83]', '');
+INSERT INTO apm_log (log_time, service, trace_id, span_id, level, logger, thread, message, throwable) VALUES ('2026-08-12 23:28:29.561', 'demo-app', '', '', 'INFO', 'org.apache.catalina.core.ContainerBase.[Tomcat].[localhost].[/]', 'main', 'Initializing Spring embedded WebApplicationContext', '');
+INSERT INTO apm_log (log_time, service, trace_id, span_id, level, logger, thread, message, throwable) VALUES ('2026-08-12 23:28:29.561', 'demo-app', '', '', 'INFO', 'org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext', 'main', 'Root WebApplicationContext: initialization completed in 1366 ms', '');
+INSERT INTO apm_log (log_time, service, trace_id, span_id, level, logger, thread, message, throwable) VALUES ('2026-08-12 23:28:29.562', 'demo-app', '', '', 'INFO', 'org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext', 'main', 'Root WebApplicationContext: initialization completed in 1366 ms', '');
+INSERT INTO apm_log (log_time, service, trace_id, span_id, level, logger, thread, message, throwable) VALUES ('2026-08-12 23:28:30.603', 'demo-app', '', '', 'INFO', 'com.alibaba.druid.pool.DruidDataSource', 'main', '{dataSource-1} inited', '');
+INSERT INTO apm_log (log_time, service, trace_id, span_id, level, logger, thread, message, throwable) VALUES ('2026-08-12 23:28:30.607', 'demo-app', '', '', 'INFO', 'org.springframework.boot.autoconfigure.h2.H2ConsoleAutoConfiguration', 'main', 'H2 console available at ''/h2-console''. Database available at ''jdbc:mysql://localhost:3306/scf6_demo?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true''', '');
+INSERT INTO apm_log (log_time, service, trace_id, span_id, level, logger, thread, message, throwable) VALUES ('2026-08-12 23:28:30.607', 'demo-app', '', '', 'INFO', 'org.springframework.boot.autoconfigure.h2.H2ConsoleAutoConfiguration', 'main', 'H2 console available at ''/h2-console''. Database available at ''jdbc:mysql://localhost:3306/scf6_demo?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true''', '');
+INSERT INTO apm_log (log_time, service, trace_id, span_id, level, logger, thread, message, throwable) VALUES ('2026-08-12 23:28:31.229', 'demo-app', '', '', 'INFO', 'org.apache.coyote.http11.Http11NioProtocol', 'main', 'Starting ProtocolHandler ["http-nio-8080"]', '');
+INSERT INTO apm_log (log_time, service, trace_id, span_id, level, logger, thread, message, throwable) VALUES ('2026-08-12 23:28:31.250', 'demo-app', '', '', 'INFO', 'org.springframework.boot.web.embedded.tomcat.TomcatWebServer', 'main', 'Tomcat started on port(s): 8080 (http) with context path ''''', '');
+INSERT INTO apm_log (log_time, service, trace_id, span_id, level, logger, thread, message, throwable) VALUES ('2026-08-12 23:28:31.250', 'demo-app', '', '', 'INFO', 'org.springframework.boot.web.embedded.tomcat.TomcatWebServer', 'main', 'Tomcat started on port(s): 8080 (http) with context path ''''', '');
+INSERT INTO apm_log (log_time, service, trace_id, span_id, level, logger, thread, message, throwable) VALUES ('2026-08-12 23:28:31.268', 'demo-app', '', '', 'INFO', 'com.apm.demo.DemoApplication', 'main', 'Started DemoApplication in 3.634 seconds (JVM running for 5.247)', '');
+INSERT INTO apm_log (log_time, service, trace_id, span_id, level, logger, thread, message, throwable) VALUES ('2026-08-12 23:28:31.268', 'demo-app', '', '', 'INFO', 'com.apm.demo.DemoApplication', 'main', 'Started DemoApplication in 3.634 seconds (JVM running for 5.247)', '');
+INSERT INTO apm_log (log_time, service, trace_id, span_id, level, logger, thread, message, throwable) VALUES ('2026-08-12 23:28:41.129', 'demo-app', '', '', 'INFO', 'com.alibaba.druid.pool.DruidDataSource', 'SpringApplicationShutdownHook', '{dataSource-1} closing ...', '');
+INSERT INTO apm_log (log_time, service, trace_id, span_id, level, logger, thread, message, throwable) VALUES ('2026-08-12 23:28:41.143', 'demo-app', '', '', 'INFO', 'com.alibaba.druid.pool.DruidDataSource', 'SpringApplicationShutdownHook', '{dataSource-1} closed', '');
+-- APM Log4j2 collected log table
+CREATE TABLE IF NOT EXISTS apm_log (
+  id          BIGINT AUTO_INCREMENT PRIMARY KEY,
+  log_time    DATETIME NOT NULL,
+  service     VARCHAR(128),
+  trace_id    VARCHAR(64),
+  span_id     VARCHAR(64),
+  level       VARCHAR(16),
+  logger      VARCHAR(255),
+  thread      VARCHAR(128),
+  message     TEXT,
+  throwable   TEXT
+);
