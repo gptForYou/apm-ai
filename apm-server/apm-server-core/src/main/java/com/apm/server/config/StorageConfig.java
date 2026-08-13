@@ -2,17 +2,22 @@ package com.apm.server.config;
 
 import com.apm.server.storage.h2.H2LogStorage;
 import com.apm.server.storage.h2.H2TraceStorage;
+import com.apm.server.storage.mapper.ApmLogMapper;
+import com.apm.server.storage.mapper.ApmSpanMapper;
 import com.apm.server.storage.mysql.MysqlLogStorage;
 import com.apm.server.storage.mysql.MysqlTraceStorage;
 import com.apm.server.storage.spi.LogStorage;
 import com.apm.server.storage.spi.TraceStorage;
+import com.baomidou.mybatisplus.annotation.DbType;
+import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
+import com.baomidou.mybatisplus.extension.plugins.inner.PaginationInnerInterceptor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * 存储配置 —— 根据 apm.storage.type 选择 H2 或 MySQL
+ * 存储配置 —— 根据 apm.storage.type 选择 H2 或 MySQL，并使用 MyBatis Plus ORM。
  */
 @Configuration
 public class StorageConfig {
@@ -21,25 +26,35 @@ public class StorageConfig {
     private String storageType;
 
     @Bean
-    public TraceStorage traceStorage(JdbcTemplate jdbcTemplate) {
+    public MybatisPlusInterceptor mybatisPlusInterceptor() {
+        MybatisPlusInterceptor interceptor = new MybatisPlusInterceptor();
+        PaginationInnerInterceptor pagination = new PaginationInnerInterceptor(
+                "mysql".equalsIgnoreCase(storageType) ? DbType.MYSQL : DbType.H2);
+        pagination.setMaxLimit(1000L);
+        interceptor.addInnerInterceptor(pagination);
+        return interceptor;
+    }
+
+    @Bean
+    public TraceStorage traceStorage(ApmSpanMapper spanMapper, JdbcTemplate jdbcTemplate) {
         if ("mysql".equalsIgnoreCase(storageType)) {
-            MysqlTraceStorage storage = new MysqlTraceStorage(jdbcTemplate);
+            MysqlTraceStorage storage = new MysqlTraceStorage(spanMapper, jdbcTemplate);
             storage.init();
             return storage;
         }
-        H2TraceStorage storage = new H2TraceStorage(jdbcTemplate);
+        H2TraceStorage storage = new H2TraceStorage(spanMapper, jdbcTemplate);
         storage.init();
         return storage;
     }
 
     @Bean
-    public LogStorage logStorage(JdbcTemplate jdbcTemplate) {
+    public LogStorage logStorage(ApmLogMapper logMapper, JdbcTemplate jdbcTemplate) {
         if ("mysql".equalsIgnoreCase(storageType)) {
-            MysqlLogStorage storage = new MysqlLogStorage(jdbcTemplate);
+            MysqlLogStorage storage = new MysqlLogStorage(logMapper, jdbcTemplate);
             storage.init();
             return storage;
         }
-        H2LogStorage storage = new H2LogStorage(jdbcTemplate);
+        H2LogStorage storage = new H2LogStorage(logMapper, jdbcTemplate);
         storage.init();
         return storage;
     }

@@ -1,7 +1,7 @@
 <template>
   <div>
     <div class="page-head">
-      <h2 style="margin-top: 0">链路追踪</h2>
+      <h2 class="page-title">链路追踪</h2>
     </div>
     <a-card :bordered="false" title="链路查询" class="query-card">
       <a-form layout="vertical" :model="query" class="search-form">
@@ -77,7 +77,7 @@
           <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="操作">
               <a-space style="width: 100%">
-                <a-button type="primary" block @click="fetchTraces">
+                <a-button type="primary" block @click="handleSearch">
                   <i class="fas fa-search" style="margin-right: 6px"></i>查询
                 </a-button>
                 <a-button block @click="reset">重置</a-button>
@@ -148,6 +148,15 @@ const onTableChange = (pag) => {
   fetchTraces()
 }
 
+const resetPage = () => {
+  pagination.value.current = 1
+}
+
+const handleSearch = () => {
+  resetPage()
+  fetchTraces()
+}
+
 const columns = [
   { title: 'Endpoint', key: 'endpoint', dataIndex: 'endpoint' },
   { title: '服务', key: 'serviceName', dataIndex: 'serviceName' },
@@ -162,7 +171,8 @@ const fetchTraces = async () => {
   try {
     const end = Date.now()
     const start = end - 3600000 // 最近1小时
-    const params = { start, end, limit: limit.value, offset: 0, sort: sort.value, order: order.value }
+    const offset = (pagination.value.current - 1) * pagination.value.pageSize
+    const params = { start, end, limit: pagination.value.pageSize, offset, sort: sort.value, order: order.value }
     if (serviceName.value) params.service = serviceName.value
     if (traceIdQuery.value) params.traceId = traceIdQuery.value
     if (endpointQuery.value) params.endpoint = endpointQuery.value
@@ -191,6 +201,8 @@ const reset = () => {
   sort.value = 'startTime'
   order.value = 'desc'
   limit.value = 50
+  pagination.value.pageSize = 50
+  resetPage()
   fetchTraces()
 }
 
@@ -198,6 +210,25 @@ onMounted(fetchTraces)
 </script>
 
 <style scoped>
+.page-head {
+  display: flex;
+  align-items: center;
+}
+
+.page-title {
+  margin: 0;
+  padding-left: 12px;
+  line-height: 1.4;
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: #e6edf3;
+  border-left: 4px solid #0969da;
+  background: linear-gradient(90deg, #58a6ff 0%, #e6edf3 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
 .search-form {
   row-gap: 0;
   margin-bottom: 4px;

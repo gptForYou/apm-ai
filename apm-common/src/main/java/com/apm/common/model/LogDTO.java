@@ -9,6 +9,7 @@ public class LogDTO implements Serializable {
 
     private static final long serialVersionUID = 1L;
 
+    private Long id;
     private String serviceName;
     private String serviceInstance;
     private String traceId;
@@ -44,6 +45,14 @@ public class LogDTO implements Serializable {
 
     public void setServiceName(String serviceName) {
         this.serviceName = serviceName;
+    }
+
+    public Long getId() {
+        return id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
     }
 
     public String getServiceInstance() {

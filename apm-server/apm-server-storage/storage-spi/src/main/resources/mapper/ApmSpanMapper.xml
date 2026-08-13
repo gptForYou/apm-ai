@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.apm.server.storage.mapper.ApmSpanMapper">
+
+    <insert id="batchInsertSpans" parameterType="list">
+        INSERT INTO apm_span (trace_id, span_id, parent_span_id, service_name, service_instance,
+        operation_name, span_type, span_layer, start_time, end_time, is_error,
+        error_kind, error_class, error_message, error_stack, peer, tags, logs) VALUES
+        <foreach collection="list" item="s" separator=",">
+            (#{s.traceId}, #{s.spanId}, #{s.parentSpanId}, #{s.serviceName}, #{s.serviceInstance},
+            #{s.operationName}, #{s.spanType}, #{s.spanLayer}, #{s.startTime}, #{s.endTime}, #{s.error},
+            #{s.errorKind}, #{s.errorClass}, #{s.errorMessage}, #{s.errorStack}, #{s.peer}, #{s.tags}, #{s.logs})
+        </foreach>
+    </insert>
+
+    <select id="queryTracePage" resultType="map">
+        SELECT trace_id AS "traceId", service_name AS "serviceName",
+        MIN(start_time) AS "startTime",
+        (MAX(end_time) - MIN(start_time)) AS "duration",
+        MAX(CASE WHEN is_error THEN 1 ELSE 0 END) AS "hasError",
+        MIN(CASE WHEN span_type = 'ENTRY' THEN operation_name END) AS "endpoint"
+        FROM apm_span
+        WHERE start_time BETWEEN #{startTime} AND #{endTime}
+        <if test="serviceName != null and serviceName != ''"> AND service_name = #{serviceName}</if>
+        <if test="traceIdFilter != null and traceIdFilter != ''"> AND trace_id LIKE CONCAT('%', #{traceIdFilter}, '%')</if>
+        <if test="endpointFilter != null and endpointFilter != ''"> AND operation_name LIKE CONCAT('%', #{endpointFilter}, '%')</if>
+        GROUP BY trace_id, service_name
+        <if test="errorFilter != null or minDuration &gt; 0 or maxDuration &gt; 0">
+            HAVING 1=1
+            <if test="errorFilter != null"> AND MAX(CASE WHEN is_error THEN 1 ELSE 0 END) = #{errorFilter}</if>
+            <if test="minDuration &gt; 0"> AND (MAX(end_time) - MIN(start_time)) &gt;= #{minDuration}</if>
+            <if test="maxDuration &gt; 0"> AND (MAX(end_time) - MIN(start_time)) &lt;= #{maxDuration}</if>
+        </if>
+        ORDER BY ${sortField} ${sortOrder}
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <select id="countTracePage" resultType="long">
+        SELECT COUNT(*) FROM (
+        SELECT trace_id
+        FROM apm_span
+        WHERE start_time BETWEEN #{startTime} AND #{endTime}
+        <if test="serviceName != null and serviceName != ''"> AND service_name = #{serviceName}</if>
+        <if test="traceIdFilter != null and traceIdFilter != ''"> AND trace_id LIKE CONCAT('%', #{traceIdFilter}, '%')</if>
+        <if test="endpointFilter != null and endpointFilter != ''"> AND operation_name LIKE CONCAT('%', #{endpointFilter}, '%')</if>
+        GROUP BY trace_id, service_name
+        <if test="errorFilter != null or minDuration &gt; 0 or maxDuration &gt; 0">
+            HAVING 1=1
+            <if test="errorFilter != null"> AND MAX(CASE WHEN is_error THEN 1 ELSE 0 END) = #{errorFilter}</if>
+            <if test="minDuration &gt; 0"> AND (MAX(end_time) - MIN(start_time)) &gt;= #{minDuration}</if>
+            <if test="maxDuration &gt; 0"> AND (MAX(end_time) - MIN(start_time)) &lt;= #{maxDuration}</if>
+        </if>
+        ) t
+    </select>
+
+    <select id="queryExitSpans" resultType="com.apm.server.storage.entity.ApmSpanEntity">
+        SELECT * FROM apm_span WHERE span_type = 'EXIT' AND start_time &gt;= #{startTime} ORDER BY start_time DESC LIMIT 10000
+    </select>
+
+    <select id="queryServiceNames" resultType="string">
+        SELECT DISTINCT service_name FROM apm_span WHERE span_type = 'ENTRY' AND start_time &gt;= #{startTime}
+    </select>
+
+</mapper>

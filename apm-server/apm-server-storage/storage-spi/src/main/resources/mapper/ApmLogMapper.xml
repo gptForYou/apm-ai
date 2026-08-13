@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.apm.server.storage.mapper.ApmLogMapper">
+
+    <insert id="batchInsertLogs" parameterType="list">
+        INSERT INTO apm_log (service_name, service_instance, trace_id, span_id,
+        log_time, log_level, thread_name, logger_name, message, stack_trace) VALUES
+        <foreach collection="list" item="l" separator=",">
+            (#{l.serviceName}, #{l.serviceInstance}, #{l.traceId}, #{l.spanId},
+            #{l.logTime}, #{l.logLevel}, #{l.threadName}, #{l.loggerName}, #{l.message}, #{l.stackTrace})
+        </foreach>
+    </insert>
+
+</mapper>

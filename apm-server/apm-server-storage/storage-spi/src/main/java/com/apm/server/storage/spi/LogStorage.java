@@ -27,6 +27,11 @@ public interface LogStorage {
     List<LogDTO> queryLogs(long startTime, long endTime, String level, String traceId, int limit, int offset);
 
     /**
+     * 统计符合条件的日志总数
+     */
+    long countLogs(long startTime, long endTime, String level, String traceId);
+
+    /**
      * 初始化存储（建表等）
      */
     void init();

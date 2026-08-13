@@ -29,7 +29,7 @@
           </a-form-item>
           <a-form-item>
             <a-space>
-              <a-button type="primary" @click="fetchLogs">
+              <a-button type="primary" @click="handleSearch">
                 <i class="fas fa-search" style="margin-right: 6px"></i>查询
               </a-button>
               <a-button @click="reset">重置</a-button>
@@ -46,6 +46,7 @@
         size="small"
         :scroll="{ x: 'max-content' }"
         :pagination="pagination"
+        @change="onTableChange"
       >
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'level'">
@@ -101,10 +102,17 @@ const loading = ref(false)
 
 const pagination = ref({
   pageSize: 50,
+  current: 1,
   showSizeChanger: true,
   pageSizeOptions: ['20', '50', '100', '200'],
   showTotal: (total) => `共 ${total} 条`
 })
+
+const onTableChange = (pag) => {
+  pagination.value.pageSize = pag.pageSize
+  pagination.value.current = pag.current || 1
+  fetchLogs()
+}
 
 const stackVisible = ref(false)
 const currentStack = ref('')
@@ -166,7 +174,8 @@ const fetchLogs = async () => {
   try {
     const end = Date.now()
     const start = end - 3600000 // 最近1小时
-    const params = { start, end, limit: 100, offset: 0 }
+    const offset = (pagination.value.current - 1) * pagination.value.pageSize
+    const params = { start, end, limit: pagination.value.pageSize, offset }
     if (level.value) params.level = level.value
     if (traceIdQuery.value) params.traceId = traceIdQuery.value
     const res = await axios.get('/api/logs', { params })
@@ -182,6 +191,11 @@ const fetchLogs = async () => {
 
 const formatTime = (ts) => dayjs(ts).format('YYYY-MM-DD HH:mm:ss')
 
+const handleSearch = () => {
+  pagination.value.current = 1
+  fetchLogs()
+}
+
 const showStack = (record) => {
   currentStack.value = record.stackTrace || ''
   stackVisible.value = true
@@ -190,7 +204,7 @@ const showStack = (record) => {
 const reset = () => {
   level.value = undefined
   traceIdQuery.value = ''
-  fetchLogs()
+  handleSearch()
 }
 
 onMounted(fetchLogs)

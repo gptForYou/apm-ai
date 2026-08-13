@@ -17,15 +17,24 @@
         <h3>Span 树</h3>
         <a-tree :tree-data="treeData" default-expand-all :block-node="true">
           <template #title="{ span }">
-            <div class="node-row">
-              <a-tag :color="spanColor(span.spanType)">{{ span.spanType }}</a-tag>
+            <div class="node-row clickable" :class="{ 'row-error': span.error }" :style="rowStyle(span)" @click="openDetail(span)">
+              <span class="type-bar" :style="{ backgroundColor: spanColor(span) }"></span>
+              <a-tag :color="spanColor(span)">{{ span.spanType }}</a-tag>
               <div class="op-name" :class="{ 'error-op': span.error }">{{ span.operationName }}</div>
               <a-tag v-if="span.error" color="red">异常</a-tag>
-              <span class="duration">{{ span.endTime - span.startTime }}ms</span>
-              <a-button size="small" class="detail-btn" @click="openDetail(span)">详情</a-button>
+              <span class="duration" :style="{ color: span.error ? '#ff4d4f' : '#8b949e' }">{{ span.endTime - span.startTime }}ms</span>
             </div>
           </template>
         </a-tree>
+        <div style="margin-top: 12px; display: flex; gap: 16px; flex-wrap: wrap; color: #8b949e; font-size: 12px;">
+          <span><span class="legend-bar" style="background:#1890ff"></span>入口 (ENTRY)</span>
+          <span><span class="legend-bar" style="background:#52c41a"></span>本地调用 (LOCAL)</span>
+          <span><span class="legend-bar" style="background:#fa8c16"></span>数据库 (DATABASE)</span>
+          <span><span class="legend-bar" style="background:#13c2c2"></span>缓存 (CACHE)</span>
+          <span><span class="legend-bar" style="background:#722ed1"></span>HTTP 调用</span>
+          <span><span class="legend-bar" style="background:#eb2f96"></span>RPC / MQ</span>
+          <span><span class="legend-bar" style="background:#ff4d4f"></span>异常</span>
+        </div>
       </div>
     </a-card>
 
@@ -101,9 +110,24 @@ const fetchTrace = async () => {
   }
 }
 
-const spanColor = (type) => {
-  const map = { ENTRY: 'blue', EXIT: 'orange', LOCAL: 'green' }
-  return map[type] || 'default'
+const spanColor = (span) => {
+  if (span.error) return '#ff4d4f'
+  const layer = (span.spanLayer || '').toUpperCase()
+  if (layer === 'DATABASE') return '#fa8c16'
+  if (layer === 'CACHE') return '#13c2c2'
+  if (span.spanType === 'ENTRY') return '#1890ff'
+  if (span.spanType === 'EXIT') {
+    if (layer === 'RPC') return '#eb2f96'
+    if (layer === 'MQ') return '#eb2f96'
+    if (layer === 'HTTP') return '#722ed1'
+    return '#fa8c16'
+  }
+  return '#52c41a'
+}
+
+const rowStyle = (span) => {
+  if (span.error) return { border: '1px solid rgba(255,77,79,0.5)', borderRadius: '4px' }
+  return {}
 }
 
 const barStyle = (span) => {
@@ -152,6 +176,35 @@ onMounted(fetchTrace)
   gap: 8px;
   width: 100%;
   min-width: 0;
+  padding: 2px 0;
+}
+.clickable {
+  cursor: pointer;
+  border-radius: 4px;
+  transition: background 0.2s;
+}
+.clickable:hover {
+  background: rgba(24, 144, 255, 0.12);
+}
+.row-error {
+  background: rgba(255, 77, 79, 0.08);
+}
+.clickable.row-error:hover {
+  background: rgba(255, 77, 79, 0.16);
+}
+.type-bar {
+  width: 4px;
+  height: 18px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+.legend-bar {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  margin-right: 4px;
+  vertical-align: middle;
 }
 .op-name {
   flex: 1;
@@ -169,10 +222,6 @@ onMounted(fetchTrace)
   flex-shrink: 0;
   min-width: 70px;
   text-align: right;
-}
-.detail-btn {
-  margin-left: 4px;
-  flex-shrink: 0;
 }
 .tag-line {
   display: flex;

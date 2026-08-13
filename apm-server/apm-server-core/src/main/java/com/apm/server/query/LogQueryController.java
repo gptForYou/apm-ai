@@ -37,10 +37,11 @@ public class LogQueryController {
             @RequestParam(defaultValue = "0") int offset) {
 
         List<LogDTO> logs = storage.queryLogs(start, end, level, traceId, limit, offset);
+        long total = storage.countLogs(start, end, level, traceId);
 
         Map<String, Object> result = new HashMap<>();
         result.put("logs", logs);
-        result.put("total", logs.size());
+        result.put("total", total);
         return ResponseEntity.ok(result);
     }
 }

@@ -47,7 +47,7 @@ public class JdbcPlugin implements ApmPlugin {
     private static boolean isOldBytecode(TypeDescription typeDesc, ClassLoader cl) {
         try {
             ClassFileVersion v = ClassFileVersion.of(typeDesc, ClassFileLocator.ForClassLoader.of(cl));
-            return v.getMajorVersion() < 49;
+            return v.getMajorVersion() < 45;
         } catch (Throwable t) {
             return true; // 无法判定版本时保守跳过
         }

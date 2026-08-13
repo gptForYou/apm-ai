@@ -55,9 +55,9 @@
         </dependency>
         <!-- Oracle JDBC -->
         <dependency>
-            <groupId>com.oracle.database.jdbc</groupId>
-            <artifactId>ojdbc8</artifactId>
-            <version>21.5.0.0</version>
+            <groupId>com.oracle</groupId>
+            <artifactId>ojdbc14</artifactId>
+            <version>14</version>
             <scope>runtime</scope>
         </dependency>
         <!-- Druid connection pool -->

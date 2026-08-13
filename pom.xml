@@ -35,7 +35,7 @@
         <!-- Storage -->
         <h2.version>2.2.224</h2.version>
         <mysql.version>8.0.33</mysql.version>
-        <mybatis-spring-boot.version>2.3.1</mybatis-spring-boot.version>
+        <mybatis-plus.version>3.5.3.2</mybatis-plus.version>
 
         <!-- Utilities -->
         <lombok.version>1.18.30</lombok.version>
@@ -95,6 +95,13 @@
                 <groupId>com.apm</groupId>
                 <artifactId>storage-mysql</artifactId>
                 <version>${project.version}</version>
+            </dependency>
+
+            <!-- MyBatis Plus -->
+            <dependency>
+                <groupId>com.baomidou</groupId>
+                <artifactId>mybatis-plus-boot-starter</artifactId>
+                <version>${mybatis-plus.version}</version>
             </dependency>
 
             <!-- gRPC -->
