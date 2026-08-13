@@ -18,15 +18,15 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Oracle 追踪插件 —�?拦截 Oracle JDBC 驱动（ojdbc6/8/11/14，thin �?oci 模式）创�?DATABASE Span�?
+ * Oracle 追踪插件 —— 拦截 Oracle JDBC 驱动（ojdbc6/8/11/14，thin 或 oci 模式）创建 DATABASE Span。
  * <p>
  * 拦截点：
  * <ul>
- *   <li>Driver.connect(String, Properties) —�?捕获 peer（含 host/port/service）到 DatabasePeerHolder</li>
- *   <li>Connection.prepareStatement(String) —�?捕获 SQL（复�?PrepareStatementAdvice�?/li>
- *   <li>PreparedStatement.setXxx(int, value) —�?捕获绑定参数（复�?SetParamAdvice�?/li>
- *   <li>PreparedStatement.execute*() —�?创建 Span（复�?ExecuteAdvice，db.type=oracle�?/li>
- *   <li>Statement.execute*(String) —�?创建 Span（复�?StatementExecuteAdvice�?/li>
+ *   <li>Driver.connect(String, Properties) —— 捕获 peer（含 host/port/service）到 DatabasePeerHolder</li>
+ *   <li>Connection.prepareStatement(String) —— 捕获 SQL（复用 PrepareStatementAdvice）</li>
+ *   <li>PreparedStatement.setXxx(int, value) —— 捕获绑定参数（复用 SetParamAdvice）</li>
+ *   <li>PreparedStatement.execute*() —— 创建 Span（复用 ExecuteAdvice，db.type=oracle）</li>
+ *   <li>Statement.execute*(String) —— 创建 Span（复用 StatementExecuteAdvice）</li>
  * </ul>
  */
 public class OraclePlugin implements ApmPlugin {
@@ -39,12 +39,12 @@ public class OraclePlugin implements ApmPlugin {
     }
 
     /**
-     * 将生成类版本提升�?Java 5,�?Advice 能内联到 Java 1.2 编译�?ojdbc14 老字节码上�?
+     * 将生成类版本提升到 Java 5，使 Advice 能内联到 Java 1.2 编译的 ojdbc14 老字节码上。
      * <p>
-     * 老字节码(major=46)写入常量池需要更高版本特�?会抛
+     * 老字节码(major=46)写入常量池需要更高版本特性，会抛
      * "Cannot write type to constant pool for class file version Java 2 (46)";
-     * 升到 49(Java 5)既允许类字面量常�?又不强制 StackMapTable(避免 VerifyError)�?
-     * 详请�?{@link ClassFileVersionBump}�?
+     * 升到 49(Java 5)既允许类字面量常量，又不强制 StackMapTable(避免 VerifyError)。
+     * 详情见 {@link ClassFileVersionBump}。
      */
     private static DynamicType.Builder<?> ensureModernVersion(DynamicType.Builder<?> builder) {
         return builder.visit(new ClassFileVersionBump());
@@ -56,7 +56,7 @@ public class OraclePlugin implements ApmPlugin {
 
         return agentBuilder
                 // 1. 拦截 Driver.connect 捕获数据库地址
-                // 兼容新旧驱动：oracle.jdbc.driver.OracleDriver（deprecated�? oracle.jdbc.OracleDriver
+                // 兼容新旧驱动：oracle.jdbc.driver.OracleDriver（deprecated）与 oracle.jdbc.OracleDriver
                 .type(ElementMatchers.namedOneOf(
                                 "oracle.jdbc.driver.OracleDriver",
                                 "oracle.jdbc.OracleDriver"))
@@ -66,8 +66,8 @@ public class OraclePlugin implements ApmPlugin {
                                         .and(ElementMatchers.takesArguments(2))
                                         .and(ElementMatchers.takesArgument(0, String.class)))))
                 // 2. 拦截 Connection.prepareStatement 捕获 SQL
-                //    ojdbc8+ thin 实现类为 T4CConnection，老版�?OracleConnection�?
-                //    hasSuperType 统一匹配 oracle.jdbc.* 下所�?Connection 实现
+                //    ojdbc8+ thin 实现类为 T4CConnection，老版本为 OracleConnection。
+                //    hasSuperType 统一匹配 oracle.jdbc.* 下所有 Connection 实现
                 .type(ElementMatchers.nameStartsWith("oracle.jdbc.")
                         .and(ElementMatchers.hasSuperType(ElementMatchers.named("java.sql.Connection"))))
                 .transform((builder, typeDesc, cl, pd) ->
@@ -76,7 +76,7 @@ public class OraclePlugin implements ApmPlugin {
                                         .and(ElementMatchers.takesArguments(1))
                                         .and(ElementMatchers.takesArgument(0, String.class)))))
                 // 3. 拦截 PreparedStatement.execute* 创建 Span + setXxx 捕获参数
-                //    排除内部方法（executeLarge*/executeInternal/executeForDescribe）避免嵌套重�?Span
+                //    排除内部方法（executeLarge*/executeInternal/executeForDescribe）避免嵌套重复 Span
                 .type(ElementMatchers.nameStartsWith("oracle.jdbc.")
                         .and(ElementMatchers.hasSuperType(ElementMatchers.named("java.sql.PreparedStatement")))
                         .and(ElementMatchers.not(ElementMatchers.nameContains("Wrapper"))))
@@ -97,7 +97,7 @@ public class OraclePlugin implements ApmPlugin {
                                             .and(ElementMatchers.takesArgument(0, int.class))));
                 })
                 // 4. 拦截 Statement.executeQuery(String)/executeUpdate(String) 创建 Span
-                //    兼容 ojdbc8+ �?T4CStatement 与老版 OracleStatement
+                //    兼容 ojdbc8+ 的 T4CStatement 与老版 OracleStatement
                 .type(ElementMatchers.nameStartsWith("oracle.jdbc.")
                         .and(ElementMatchers.hasSuperType(ElementMatchers.named("java.sql.Statement")))
                         .and(ElementMatchers.not(ElementMatchers.hasSuperType(ElementMatchers.named("java.sql.PreparedStatement")))))

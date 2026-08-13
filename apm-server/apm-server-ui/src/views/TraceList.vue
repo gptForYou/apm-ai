@@ -3,7 +3,7 @@
     <div class="page-head">
       <h2 class="page-title">链路追踪</h2>
     </div>
-    <a-card :bordered="false" title="链路查询" class="query-card">
+    <a-card :bordered="false" class="query-card">
       <a-form layout="vertical" :model="query" class="search-form">
         <a-row :gutter="24">
           <a-col :xs="24" :sm="12" :md="8" :lg="6">
@@ -97,18 +97,25 @@
       >
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'traceId'">
-            <router-link :to="`/trace/${record.traceId}`">{{ record.traceId }}</router-link>
+            <router-link :to="`/trace/${record.traceId}`" class="trace-link">{{ record.traceId }}</router-link>
+          </template>
+          <template v-if="column.key === 'endpoint'">
+            <span class="endpoint-cell">{{ record.endpoint }}</span>
+          </template>
+          <template v-if="column.key === 'serviceName'">
+            <a-tag color="processing">{{ record.serviceName }}</a-tag>
           </template>
           <template v-if="column.key === 'duration'">
-            {{ record.duration }}ms
+            <span class="dur-cell" :style="durColor(record.duration)">{{ record.duration }}ms</span>
           </template>
           <template v-if="column.key === 'error'">
-            <a-tag :color="record.error ? 'red' : 'green'">
+            <a-tag :color="record.error ? 'red' : 'green'" class="status-tag">
+              <i class="fas fa-circle status-dot" :class="{ 'dot-error': record.error, 'dot-ok': !record.error }"></i>
               {{ record.error ? 'ERROR' : 'OK' }}
             </a-tag>
           </template>
           <template v-if="column.key === 'startTime'">
-            {{ formatTime(record.startTime) }}
+            <span class="time-cell">{{ formatTime(record.startTime) }}</span>
           </template>
         </template>
       </a-table>
@@ -191,6 +198,12 @@ const fetchTraces = async () => {
 
 const formatTime = (ts) => dayjs(ts).format('YYYY-MM-DD HH:mm:ss')
 
+const durColor = (ms) => {
+  if (ms < 50) return { color: '#00e676', fontWeight: 600 }
+  if (ms < 200) return { color: '#ffb74d', fontWeight: 600 }
+  return { color: '#ff5252', fontWeight: 600 }
+}
+
 const reset = () => {
   serviceName.value = ''
   traceIdQuery.value = ''
@@ -222,7 +235,6 @@ onMounted(fetchTraces)
   font-weight: 700;
   letter-spacing: 1px;
   color: #e6edf3;
-  border-left: 4px solid #0969da;
   background: linear-gradient(90deg, #58a6ff 0%, #e6edf3 100%);
   -webkit-background-clip: text;
   background-clip: text;
@@ -247,4 +259,49 @@ onMounted(fetchTraces)
   border: 1px solid #21262d;
   border-radius: 12px;
 }
+
+.trace-link {
+  color: #58a6ff;
+  font-family: 'Consolas', 'Courier New', monospace;
+  font-size: 12px;
+  transition: color 0.2s;
+}
+.trace-link:hover {
+  color: #79c0ff;
+  text-decoration: underline;
+}
+
+.endpoint-cell {
+  color: #e6edf3;
+  font-family: 'Consolas', 'Courier New', monospace;
+  font-size: 12px;
+}
+
+.dur-cell {
+  font-family: 'Consolas', 'Courier New', monospace;
+}
+
+.status-tag {
+  border: none;
+  font-weight: 600;
+}
+
+.status-dot {
+  font-size: 6px;
+  margin-right: 5px;
+  vertical-align: middle;
+}
+.dot-error {
+  color: #ff5252;
+}
+.dot-ok {
+  color: #00e676;
+}
+
+.time-cell {
+  color: #8b949e;
+  font-size: 12px;
+  font-family: 'Consolas', 'Courier New', monospace;
+}
+
 </style>

@@ -30,7 +30,8 @@ public class ExecuteAdvice {
             String sqlWithParams = getSqlWithParams(statement, sql);
             String peer = getPeer(statement);
             String opType = extractOp(sql);
-            String operationName = opType + ":JDBC";
+            String dbType = capFirst(extractDbType(statement, peer));
+            String operationName = dbType + "/" + opType + "/JDBC";
 
             // 防重入：当前活跃 span 若已是同一 SQL 的 DB span，则跳过（避免父类+子类/包装类重复织入导致重复 Span）
             boolean dup = isDuplicateDbSpan(operationName, sql);
@@ -68,13 +69,18 @@ public class ExecuteAdvice {
     }
 
     public static String extractOp(String sql) {
-        if (sql == null) return "JDBC:EXECUTE";
+        if (sql == null) return "EXECUTE";
         String u = sql.toUpperCase().trim();
-        if (u.startsWith("SELECT")) return "JDBC:SELECT";
-        if (u.startsWith("INSERT")) return "JDBC:INSERT";
-        if (u.startsWith("UPDATE")) return "JDBC:UPDATE";
-        if (u.startsWith("DELETE")) return "JDBC:DELETE";
-        return "JDBC:EXECUTE";
+        if (u.startsWith("SELECT")) return "SELECT";
+        if (u.startsWith("INSERT")) return "INSERT";
+        if (u.startsWith("UPDATE")) return "UPDATE";
+        if (u.startsWith("DELETE")) return "DELETE";
+        return "EXECUTE";
+    }
+
+    public static String capFirst(String s) {
+        if (s == null || s.isEmpty()) return s;
+        return Character.toUpperCase(s.charAt(0)) + s.substring(1);
     }
 
     /**

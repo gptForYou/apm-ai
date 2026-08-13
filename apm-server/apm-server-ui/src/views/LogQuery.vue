@@ -50,16 +50,25 @@
       >
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'level'">
-            <a-tag :color="levelColor(record.level)">{{ record.level }}</a-tag>
+            <a-tag :color="levelColor(record.level)" class="level-tag">
+              <i class="fas fa-circle level-dot" :style="{ color: levelHex(record.level) }"></i>
+              {{ record.level }}
+            </a-tag>
+          </template>
+          <template v-if="column.key === 'serviceName'">
+            <a-tag color="processing">{{ record.serviceName }}</a-tag>
           </template>
           <template v-if="column.key === 'time'">
-            {{ formatTime(record.timestamp) }}
+            <span class="log-time">{{ formatTime(record.timestamp) }}</span>
+          </template>
+          <template v-if="column.key === 'thread'">
+            <span class="log-thread">{{ record.thread }}</span>
           </template>
           <template v-if="column.key === 'message'">
             <a-tooltip placement="topLeft" :title="record.message">
               <span
                 class="log-message"
-                :class="{ 'log-error': record.level === 'ERROR' }"
+                :class="{ 'log-error': record.level === 'ERROR', 'log-warn': record.level === 'WARN' }"
               >{{ record.message }}</span>
             </a-tooltip>
           </template>
@@ -169,6 +178,11 @@ const levelColor = (lvl) => {
   return map[lvl] || 'default'
 }
 
+const levelHex = (lvl) => {
+  const map = { DEBUG: '#8b949e', INFO: '#00e676', WARN: '#ffb74d', ERROR: '#ff5252' }
+  return map[lvl] || '#8b949e'
+}
+
 const fetchLogs = async () => {
   loading.value = true
   try {
@@ -221,6 +235,29 @@ onMounted(fetchLogs)
 }
 .log-error {
   color: #ff5252;
+}
+.log-warn {
+  color: #ffb74d;
+}
+.level-tag {
+  border: none;
+  font-weight: 600;
+  font-family: 'Consolas', 'Courier New', monospace;
+}
+.level-dot {
+  font-size: 6px;
+  margin-right: 5px;
+  vertical-align: middle;
+}
+.log-time {
+  font-family: 'Consolas', 'Courier New', monospace;
+  font-size: 12px;
+  color: #8b949e;
+}
+.log-thread {
+  font-family: 'Consolas', 'Courier New', monospace;
+  font-size: 12px;
+  color: #a5d6ff;
 }
 .search-form {
   gap: 4px;

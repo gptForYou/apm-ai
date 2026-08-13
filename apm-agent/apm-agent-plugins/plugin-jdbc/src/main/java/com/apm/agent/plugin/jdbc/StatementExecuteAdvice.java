@@ -27,7 +27,8 @@ public class StatementExecuteAdvice {
         try {
             String peer = ExecuteAdvice.getPeer(statement);
             String opType = ExecuteAdvice.extractOp(sql);
-            String operationName = opType + ":JDBC";
+            String dbType = ExecuteAdvice.capFirst(ExecuteAdvice.extractDbType(statement, peer));
+            String operationName = dbType + "/" + opType + "/JDBC";
 
             boolean dup = ExecuteAdvice.isDuplicateDbSpan(operationName, sql);
             if (dup) {
