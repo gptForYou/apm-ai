@@ -6,6 +6,18 @@
     <a-card :bordered="false" title="日志检索" class="query-card">
       <template #extra>
         <a-form layout="inline" class="search-form">
+          <a-form-item label="服务名">
+            <a-select
+              v-model:value="serviceName"
+              placeholder="全部服务"
+              style="width: 170px"
+              allow-clear
+              :loading="servicesLoading"
+              @change="handleSearch"
+            >
+              <a-select-option v-for="s in services" :key="s" :value="s">{{ s }}</a-select-option>
+            </a-select>
+          </a-form-item>
           <a-form-item label="日志级别">
             <a-select
               v-model:value="level"
@@ -106,6 +118,9 @@ import dayjs from 'dayjs'
 
 const level = ref(undefined)
 const traceIdQuery = ref('')
+const serviceName = ref('')
+const services = ref([])
+const servicesLoading = ref(false)
 const logs = ref([])
 const loading = ref(false)
 
@@ -190,6 +205,7 @@ const fetchLogs = async () => {
     const start = end - 3600000 // 最近1小时
     const offset = (pagination.value.current - 1) * pagination.value.pageSize
     const params = { start, end, limit: pagination.value.pageSize, offset }
+    if (serviceName.value) params.service = serviceName.value
     if (level.value) params.level = level.value
     if (traceIdQuery.value) params.traceId = traceIdQuery.value
     const res = await axios.get('/api/logs', { params })
@@ -218,10 +234,26 @@ const showStack = (record) => {
 const reset = () => {
   level.value = undefined
   traceIdQuery.value = ''
+  serviceName.value = ''
   handleSearch()
 }
 
-onMounted(fetchLogs)
+const fetchServices = async () => {
+  servicesLoading.value = true
+  try {
+    const res = await axios.get('/api/metrics/services')
+    services.value = res.data || []
+  } catch (e) {
+    console.error(e)
+  } finally {
+    servicesLoading.value = false
+  }
+}
+
+onMounted(() => {
+  fetchServices()
+  fetchLogs()
+})
 </script>
 
 <style scoped>

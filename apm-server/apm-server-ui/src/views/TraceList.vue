@@ -8,11 +8,15 @@
         <a-row :gutter="24">
           <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="服务名">
-              <a-input
+              <a-select
                 v-model:value="serviceName"
-                placeholder="留空查全部"
+                placeholder="全部服务"
+                style="width: 100%"
                 allow-clear
-              />
+                :loading="servicesLoading"
+              >
+                <a-select-option v-for="s in services" :key="s" :value="s">{{ s }}</a-select-option>
+              </a-select>
             </a-form-item>
           </a-col>
           <a-col :xs="24" :sm="12" :md="8" :lg="6">
@@ -139,6 +143,8 @@ const order = ref('desc')
 const limit = ref(50)
 const traces = ref([])
 const loading = ref(false)
+const services = ref([])
+const servicesLoading = ref(false)
 
 const pagination = ref({
   pageSize: limit.value,
@@ -196,6 +202,18 @@ const fetchTraces = async () => {
   }
 }
 
+const fetchServices = async () => {
+  servicesLoading.value = true
+  try {
+    const res = await axios.get('/api/metrics/services')
+    services.value = res.data || []
+  } catch (e) {
+    console.error(e)
+  } finally {
+    servicesLoading.value = false
+  }
+}
+
 const formatTime = (ts) => dayjs(ts).format('YYYY-MM-DD HH:mm:ss')
 
 const durColor = (ms) => {
@@ -219,7 +237,10 @@ const reset = () => {
   fetchTraces()
 }
 
-onMounted(fetchTraces)
+onMounted(() => {
+  fetchServices()
+  fetchTraces()
+})
 </script>
 
 <style scoped>

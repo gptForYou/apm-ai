@@ -82,6 +82,11 @@ public interface TraceStorage {
     List<SpanDTO> queryExitSpans(long startTime);
 
     /**
+     * 查询指定时间窗口内的 DATABASE 层 span（用于 SQL 语句监控聚合）
+     */
+    List<SpanDTO> queryDatabaseSpans(long startTime, long endTime, String serviceName, int limit);
+
+    /**
      * 查询指定时间窗口内出现过的真实服务名（从 ENTRY span 识别）
      */
     List<String> queryServiceNames(long startTime);

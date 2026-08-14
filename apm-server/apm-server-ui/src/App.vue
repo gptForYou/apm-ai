@@ -35,6 +35,10 @@
               <i class="fas fa-scroll menu-icon"></i>
               <span>日志查询</span>
             </a-menu-item>
+            <a-menu-item key="database">
+              <i class="fas fa-database menu-icon"></i>
+              <span>数据库</span>
+            </a-menu-item>
             <a-menu-item key="jvm">
               <i class="fas fa-heartbeat menu-icon"></i>
               <span>JVM 监控</span>
@@ -103,6 +107,7 @@ const themeConfig = {
 const selectedKeys = computed(() => {
   if (route.name === 'LogQuery') return ['logs']
   if (route.name === 'Topology') return ['topology']
+  if (route.name === 'Database') return ['database']
   if (route.name === 'JvmMetrics') return ['jvm']
   return ['traces']
 })
@@ -112,6 +117,8 @@ const onMenuClick = ({ key }) => {
     router.push('/logs')
   } else if (key === 'topology') {
     router.push('/topology')
+  } else if (key === 'database') {
+    router.push('/database')
   } else if (key === 'jvm') {
     router.push('/jvm')
   } else {

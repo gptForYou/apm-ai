@@ -82,18 +82,50 @@ const CHARTS_CONFIG = [
   { id: 'cpu', title: 'CPU 使用率', sub: '%', color: '#00d2ff' },
   { id: 'heap', title: '堆内存 (Heap)', sub: 'MB', color: '#00e676' },
   { id: 'nonheap', title: '非堆内存 (Non-Heap)', sub: 'MB', color: '#ffb74d' },
-  { id: 'gc', title: 'GC 次数 / 时间', sub: '', color: '#7c4dff' },
-  { id: 'thread', title: '线程', sub: '个', color: '#448aff' },
+  { id: 'mempool', title: '内存池 (Memory Pool)', sub: 'MB', color: '#00b368' },
+  { id: 'gc', title: 'GC 次数', sub: '累计次数', color: '#7c4dff' },
+  { id: 'gcTime', title: 'GC 耗时', sub: 'ms', color: '#ffb74d' },
+  { id: 'thread', title: '线程数', sub: '个', color: '#448aff' },
+  { id: 'threadState', title: '线程状态分布', sub: '个', color: '#00d2ff' },
   { id: 'class', title: '类加载', sub: '个', color: '#ff7ab6' },
-  { id: 'disk', title: '磁盘使用', sub: '%', color: '#ff5252' },
-  { id: 'mempool', title: '内存池 (Memory Pool)', sub: 'MB', color: '#00b368' }
+  { id: 'jit', title: 'JIT 编译耗时', sub: 'ms', color: '#7c4dff' },
+  { id: 'osmem', title: '物理内存', sub: 'GB', color: '#00e676' },
+  { id: 'disk', title: '磁盘使用率', sub: '%', color: '#ff5252' },
+  { id: 'diskio', title: '磁盘读写吞吐', sub: 'MB/s', color: '#00b368' },
+  { id: 'network', title: '网络收发吞吐', sub: 'KB/s', color: '#00d2ff' }
 ]
+
+// 页面需要的全部指标名（按图表分组）。DiskIO/Network 仅 Linux 上报，缺数据时图表留空不报错。
+const REQUIRED_NAMES = [
+  { chart: 'cpu', names: ['jvm.cpu.usage'] },
+  { chart: 'heap', names: ['jvm.memory.heap.used', 'jvm.memory.heap.max'] },
+  { chart: 'nonheap', names: ['jvm.memory.nonheap.used', 'jvm.memory.nonheap.max'] },
+  { chart: 'mempool', names: ['jvm.memory.pool.used'] },
+  { chart: 'gc', names: ['jvm.gc.count'] },
+  { chart: 'gcTime', names: ['jvm.gc.time'] },
+  { chart: 'thread', names: ['jvm.thread.live', 'jvm.thread.daemon', 'jvm.thread.peak'] },
+  { chart: 'threadState', names: ['jvm.thread.state'] },
+  { chart: 'class', names: ['jvm.class.loaded'] },
+  { chart: 'jit', names: ['jvm.jit.compile_time'] },
+  { chart: 'osmem', names: ['jvm.os.total_physical_memory', 'jvm.os.free_physical_memory', 'jvm.os.total_swap', 'jvm.os.free_swap'] },
+  { chart: 'disk', names: ['jvm.disk.usage'] },
+  { chart: 'diskio', names: ['jvm.disk.read_throughput', 'jvm.disk.write_throughput'] },
+  { chart: 'network', names: ['jvm.network.receive_throughput', 'jvm.network.send_throughput'] }
+]
+
+// 每序列最多保留的采样点（抽稀），控制前端渲染量；始终保留最后一个点（最新值）
+const MAX_POINTS = 300
+const downsample = (points) => {
+  if (points.length <= MAX_POINTS) return points
+  const step = Math.ceil(points.length / (MAX_POINTS - 1))
+  const out = points.filter((_, i) => i % step === 0)
+  if (out[out.length - 1] !== points[points.length - 1]) out.push(points[points.length - 1])
+  return out
+}
 
 const statCards = ref([])
 
-const fmtMB = (v) => (v / 1024 / 1024).toFixed(1)
 const fmtGB = (v) => (v / 1024 / 1024 / 1024).toFixed(2)
-const fmtPercent = (v) => (v >= 0 ? v.toFixed(1) + '%' : 'N/A')
 
 const fetchServices = async () => {
   servicesLoading.value = true
@@ -124,16 +156,19 @@ const lastValue = (name, tagKey, tagValue) => {
   return items[items.length - 1]
 }
 
-const gbDisplay = (v) => (v != null && v >= 0 ? fmtGB(v) + ' G' : 'N/A')
-
 const loadAll = async () => {
   try {
     const end = Date.now()
     const start = end - timeRange.value
     const params = { start, end, limit: 5000 }
     if (serviceName.value) params.service = serviceName.value
-    const res = await axios.get('/api/metrics', { params })
-    allMetrics.value = res.data.metrics || []
+
+    // 按指标名并行查询：避免单次全量查询被 limit 截断，保证每序列时间范围完整
+    const nameList = [...new Set(REQUIRED_NAMES.flatMap(group => group.names))]
+    const responses = await Promise.all(
+      nameList.map(name => axios.get('/api/metrics', { params: { ...params, name } }))
+    )
+    allMetrics.value = responses.flatMap(res => res.data.metrics || [])
     lastUpdated.value = new Date().toLocaleTimeString()
 
     renderStats()
@@ -152,17 +187,26 @@ const renderStats = () => {
   const threadLive = lastValue('jvm.thread.live')
   const threadDaemon = lastValue('jvm.thread.daemon')
   const classLoaded = lastValue('jvm.class.loaded')
-  const diskUsage = lastValue('jvm.disk.usage')
 
-  const value = (v) => (v == null ? 'N/A' : v)
+  // 磁盘取使用率最高的盘（所有盘都>0时算系统盘更有意义，这里取最大使用率的盘）
+  let diskUsage = null
+  let diskName = ''
+  const diskMap = collectTagSeries('jvm.disk.usage', 'disk_name')
+  for (const [name, points] of Object.entries(diskMap)) {
+    const last = points[points.length - 1]
+    if (last && (!diskUsage || last[1] > diskUsage.value)) {
+      diskUsage = { value: last[1] }
+      diskName = name
+    }
+  }
 
   statCards.value = [
-    { title: 'CPU', display: cpu && cpu.value >= 0 ? cpu.value.toFixed(1) + '%' : 'N/A', sub: '进程使用率', color: '#00d2ff' },
+    { title: 'CPU', display: cpu && cpu.value >= 0 ? cpu.value.toFixed(2) + '%' : 'N/A', sub: '进程使用率', color: '#00d2ff' },
     { title: '堆内存使用', display: heapUsed ? fmtGB(heapUsed.value) + ' G' : 'N/A', sub: heapMax ? '上限 ' + fmtGB(heapMax.value) + ' G' : '', color: '#00e676' },
     { title: '非堆内存', display: nonheapUsed ? fmtGB(nonheapUsed.value) + ' G' : 'N/A', sub: '已使用', color: '#ffb74d' },
     { title: '线程', display: threadLive ? Math.round(threadLive.value) : 'N/A', sub: threadDaemon ? '守护 ' + Math.round(threadDaemon.value) : '', color: '#448aff' },
     { title: '已加载类', display: classLoaded ? Math.round(classLoaded.value) : 'N/A', sub: 'class', color: '#ff7ab6' },
-    { title: '磁盘使用', display: diskUsage && diskUsage.value >= 0 ? diskUsage.value.toFixed(1) + '%' : 'N/A', sub: '使用率', color: '#ff5252' }
+    { title: '磁盘使用', display: diskUsage && diskUsage.value >= 0 ? diskUsage.value.toFixed(2) + '%' : 'N/A', sub: diskName ? diskName + ' 最高' : '使用率', color: '#ff5252' }
   ]
 }
 
@@ -172,7 +216,22 @@ const timeseries = (name, tagKey, tagValue) => {
     items = items.filter(m => m.tags && m.tags[tagKey] === tagValue)
   }
   items.sort((a, b) => a.timestamp - b.timestamp)
-  return items.map(m => [m.timestamp, m.value])
+  return downsample(items.map(m => [m.timestamp, m.value]))
+}
+
+const collectTagSeries = (name, tagKey) => {
+  const map = {}
+  for (const m of allMetrics.value) {
+    if (m.name === name && m.tags && m.tags[tagKey]) {
+      if (!map[m.tags[tagKey]]) map[m.tags[tagKey]] = []
+      map[m.tags[tagKey]].push([m.timestamp, m.value])
+    }
+  }
+  for (const key of Object.keys(map)) {
+    map[key].sort((a, b) => a[0] - b[0])
+    map[key] = downsample(map[key])
+  }
+  return map
 }
 
 const seriesOption = (name, color, unit, tagKey, tagValue) => {
@@ -183,7 +242,7 @@ const seriesOption = (name, color, unit, tagKey, tagValue) => {
       backgroundColor: '#1c2333',
       borderColor: '#30363d',
       textStyle: { color: '#e6edf3' },
-      valueFormatter: (v) => `${v} ${unit}`
+      valueFormatter: (v) => (unit === '%' ? v.toFixed(2) : v) + ' ' + unit
     },
     grid: { left: 60, right: 20, top: 30, bottom: 30 },
     xAxis: { type: 'time', axisLine: { lineStyle: { color: '#30363d' } }, axisLabel: { color: '#8b949e' } },
@@ -229,18 +288,27 @@ const collectPools = () => {
       poolMap[m.tags.pool].push([m.timestamp, m.value])
     }
   }
+  for (const key of Object.keys(poolMap)) {
+    poolMap[key].sort((a, b) => a[0] - b[0])
+    poolMap[key] = downsample(poolMap[key])
+  }
   return poolMap
 }
 
-const collectGc = () => {
-  const gcMap = {}
+// 按时间戳聚合所有 tag 序列（用于磁盘/网络吞吐全盘求和）
+const sumByTime = (name) => {
+  const map = new Map()
   for (const m of allMetrics.value) {
-    if (m.name === 'jvm.gc.count' && m.tags && m.tags.gc_name) {
-      if (!gcMap[m.tags.gc_name]) gcMap[m.tags.gc_name] = []
-      gcMap[m.tags.gc_name].push([m.timestamp, m.value])
+    if (m.name !== name) continue
+    const cur = map.get(m.timestamp)
+    if (cur == null) {
+      map.set(m.timestamp, m.value)
+    } else {
+      map.set(m.timestamp, cur + m.value)
     }
   }
-  return gcMap
+  const points = [...map.entries()].sort((a, b) => a[0] - b[0])
+  return downsample(points)
 }
 
 const renderCharts = () => {
@@ -256,7 +324,7 @@ const renderCharts = () => {
     const used = timeseries('jvm.memory.heap.used').map(([t, v]) => [t, v / 1048576])
     const max = timeseries('jvm.memory.heap.max').map(([t, v]) => [t, v / 1048576])
     heapChart.setOption({
-      tooltip: { trigger: 'axis', backgroundColor: '#1c2333', borderColor: '#30363d', textStyle: { color: '#e6edf3' }, valueFormatter: (v) => `${v} MB` },
+      tooltip: { trigger: 'axis', backgroundColor: '#1c2333', borderColor: '#30363d', textStyle: { color: '#e6edf3' }, valueFormatter: (v) => `${v.toFixed(2)} MB` },
       legend: { data: ['已用', '上限'], top: 4, textStyle: { color: '#e6edf3' } },
       grid: { left: 60, right: 20, top: 30, bottom: 30 },
       xAxis: { type: 'time', axisLine: { lineStyle: { color: '#30363d' } }, axisLabel: { color: '#8b949e' } },
@@ -275,7 +343,7 @@ const renderCharts = () => {
     const used = timeseries('jvm.memory.nonheap.used').map(([t, v]) => [t, v / 1048576])
     const max = timeseries('jvm.memory.nonheap.max').map(([t, v]) => [t, v / 1048576])
     nonheapChart.setOption({
-      tooltip: { trigger: 'axis', backgroundColor: '#1c2333', borderColor: '#30363d', textStyle: { color: '#e6edf3' }, valueFormatter: (v) => `${v} MB` },
+      tooltip: { trigger: 'axis', backgroundColor: '#1c2333', borderColor: '#30363d', textStyle: { color: '#e6edf3' }, valueFormatter: (v) => `${v.toFixed(2)} MB` },
       legend: { data: ['已用', '上限'], top: 4, textStyle: { color: '#e6edf3' } },
       grid: { left: 60, right: 20, top: 30, bottom: 30 },
       xAxis: { type: 'time', axisLine: { lineStyle: { color: '#30363d' } }, axisLabel: { color: '#8b949e' } },
@@ -288,25 +356,47 @@ const renderCharts = () => {
     }, true)
   }
 
-  // GC
+  // GC 次数
   const gcChart = echarts.getInstanceByDom(document.getElementById('gc'))
   if (gcChart) {
-    const gcMap = collectGc()
+    const gcMap = collectTagSeries('jvm.gc.count', 'gc_name')
     const gcNames = Object.keys(gcMap)
-    const gcSeries = []
     const colorPool = ['#7c4dff', '#00d2ff', '#ffb74d', '#ff5252', '#00e676']
-    gcNames.forEach((name, i) => {
-      gcSeries.push({
-        name,
-        type: 'line',
-        showSymbol: false,
-        smooth: true,
-        lineStyle: { width: 2 },
-        data: gcMap[name]
-      })
-    })
+    const gcSeries = gcNames.map((name, i) => ({
+      name,
+      type: 'line',
+      showSymbol: false,
+      smooth: true,
+      lineStyle: { width: 2 },
+      data: gcMap[name]
+    }))
     gcChart.setOption({
       tooltip: { trigger: 'axis', backgroundColor: '#1c2333', borderColor: '#30363d', textStyle: { color: '#e6edf3' } },
+      legend: { data: gcNames, top: 4, textStyle: { color: '#e6edf3' } },
+      grid: { left: 60, right: 20, top: 30, bottom: 30 },
+      xAxis: { type: 'time', axisLine: { lineStyle: { color: '#30363d' } }, axisLabel: { color: '#8b949e' } },
+      yAxis: { type: 'value', axisLabel: { color: '#8b949e' }, splitLine: { lineStyle: { color: '#21262d' } } },
+      color: colorPool,
+      series: gcSeries.length ? gcSeries : [{ type: 'line', data: [] }]
+    }, true)
+  }
+
+  // GC 耗时
+  const gcTimeChart = echarts.getInstanceByDom(document.getElementById('gcTime'))
+  if (gcTimeChart) {
+    const gcMap = collectTagSeries('jvm.gc.time', 'gc_name')
+    const gcNames = Object.keys(gcMap)
+    const colorPool = ['#ffb74d', '#ff5252', '#00e676', '#7c4dff', '#00d2ff']
+    const gcSeries = gcNames.map((name, i) => ({
+      name,
+      type: 'line',
+      showSymbol: false,
+      smooth: true,
+      lineStyle: { width: 2 },
+      data: gcMap[name]
+    }))
+    gcTimeChart.setOption({
+      tooltip: { trigger: 'axis', backgroundColor: '#1c2333', borderColor: '#30363d', textStyle: { color: '#e6edf3' }, valueFormatter: (v) => `${v} ms` },
       legend: { data: gcNames, top: 4, textStyle: { color: '#e6edf3' } },
       grid: { left: 60, right: 20, top: 30, bottom: 30 },
       xAxis: { type: 'time', axisLine: { lineStyle: { color: '#30363d' } }, axisLabel: { color: '#8b949e' } },
@@ -344,11 +434,29 @@ const renderCharts = () => {
     classChart.setOption(seriesOption('jvm.class.loaded', '#ff7ab6', '个'), true)
   }
 
-  // 磁盘
+  // 磁盘使用率（按盘拆线）
   const diskChart = echarts.getInstanceByDom(document.getElementById('disk'))
   if (diskChart) {
-    const data = timeseries('jvm.disk.usage').map(([t, v]) => [t, v])
-    diskChart.setOption(seriesOption('jvm.disk.usage', '#ff5252', '%'), true)
+    const diskMap = collectTagSeries('jvm.disk.usage', 'disk_name')
+    const diskNames = Object.keys(diskMap)
+    const diskSeries = diskNames.map((name, i) => ({
+      name,
+      type: 'line',
+      showSymbol: false,
+      smooth: true,
+      lineStyle: { width: 2 },
+      data: diskMap[name]
+    }))
+    const colorPool = ['#ff5252', '#00b368', '#7c4dff', '#448aff', '#ffb74d', '#00d2ff']
+    diskChart.setOption({
+      tooltip: { trigger: 'axis', backgroundColor: '#1c2333', borderColor: '#30363d', textStyle: { color: '#e6edf3' }, valueFormatter: (v) => `${v.toFixed(2)} %` },
+      legend: { data: diskNames, top: 4, type: 'scroll', textStyle: { color: '#e6edf3' } },
+      grid: { left: 60, right: 20, top: 30, bottom: 30 },
+      xAxis: { type: 'time', axisLine: { lineStyle: { color: '#30363d' } }, axisLabel: { color: '#8b949e' } },
+      yAxis: { type: 'value', axisLabel: { color: '#8b949e' }, splitLine: { lineStyle: { color: '#21262d' } } },
+      color: colorPool,
+      series: diskSeries.length ? diskSeries : [{ type: 'line', data: [] }]
+    }, true)
   }
 
   // 内存池 (MB)
@@ -366,13 +474,124 @@ const renderCharts = () => {
     }))
     const colorPool = ['#00b368', '#00d2ff', '#ff7ab6', '#ffb74d', '#7c4dff', '#448aff', '#ff5252', '#00e676']
     mempoolChart.setOption({
-      tooltip: { trigger: 'axis', backgroundColor: '#1c2333', borderColor: '#30363d', textStyle: { color: '#e6edf3' }, valueFormatter: (v) => `${v} MB` },
+      tooltip: { trigger: 'axis', backgroundColor: '#1c2333', borderColor: '#30363d', textStyle: { color: '#e6edf3' }, valueFormatter: (v) => `${v.toFixed(2)} MB` },
       legend: { data: poolNames, top: 4, type: 'scroll', textStyle: { color: '#e6edf3' } },
       grid: { left: 60, right: 20, top: 30, bottom: 30 },
       xAxis: { type: 'time', axisLine: { lineStyle: { color: '#30363d' } }, axisLabel: { color: '#8b949e' } },
       yAxis: { type: 'value', axisLabel: { color: '#8b949e' }, splitLine: { lineStyle: { color: '#21262d' } } },
       color: colorPool,
       series: series.length ? series : [{ type: 'line', data: [] }]
+    }, true)
+  }
+
+  // 线程状态分布 (堆叠面积)
+  const threadStateChart = echarts.getInstanceByDom(document.getElementById('threadState'))
+  if (threadStateChart) {
+    const stateMap = collectTagSeries('jvm.thread.state', 'state')
+    const stateNames = Object.keys(stateMap)
+    const stateColors = {
+      NEW: '#8b949e',
+      RUNNABLE: '#00e676',
+      BLOCKED: '#ff5252',
+      WAITING: '#ffb74d',
+      TIMED_WAITING: '#00d2ff',
+      TERMINATED: '#7c4dff'
+    }
+    const stateSeries = stateNames.map(name => ({
+      name,
+      type: 'line',
+      stack: 'total',
+      showSymbol: false,
+      smooth: true,
+      areaStyle: { opacity: 0.35 },
+      data: stateMap[name]
+    }))
+    threadStateChart.setOption({
+      tooltip: { trigger: 'axis', backgroundColor: '#1c2333', borderColor: '#30363d', textStyle: { color: '#e6edf3' } },
+      legend: { data: stateNames, top: 4, type: 'scroll', textStyle: { color: '#e6edf3' } },
+      grid: { left: 60, right: 20, top: 30, bottom: 30 },
+      xAxis: { type: 'time', axisLine: { lineStyle: { color: '#30363d' } }, axisLabel: { color: '#8b949e' } },
+      yAxis: { type: 'value', axisLabel: { color: '#8b949e' }, splitLine: { lineStyle: { color: '#21262d' } } },
+      color: stateNames.map(n => stateColors[n] || '#8b949e'),
+      series: stateSeries.length ? stateSeries : [{ type: 'line', stack: 'total', data: [] }]
+    }, true)
+  }
+
+  // JIT 编译耗时
+  const jitChart = echarts.getInstanceByDom(document.getElementById('jit'))
+  if (jitChart) {
+    const data = timeseries('jvm.jit.compile_time').map(([t, v]) => [t, v])
+    jitChart.setOption(seriesOption('jvm.jit.compile_time', '#7c4dff', 'ms'), true)
+  }
+
+  // 物理内存 / 交换 (字节统一转 GB)
+  const osmemChart = echarts.getInstanceByDom(document.getElementById('osmem'))
+  if (osmemChart) {
+    const toGb = (points) => points.map(([t, v]) => [t, v / 1073741824])
+    // 时间戳对齐：相同时刻才做差，缺某序列时估值返回原序列
+    const alignSubtract = (minuend, subtrahendMap) => {
+      const n = minuend.length
+      const out = new Array(n)
+      for (let i = 0; i < n; i++) {
+        const [t, tv] = minuend[i]
+        const sv = subtrahendMap.get(t)
+        out[i] = [t, sv == null ? tv : tv - sv]
+      }
+      return out
+    }
+    const totalMem = timeseries('jvm.os.total_physical_memory')
+    const freeMem = timeseries('jvm.os.free_physical_memory')
+    const physUsed = toGb(alignSubtract(totalMem, new Map(freeMem)))
+    const totalSwap = timeseries('jvm.os.total_swap')
+    const freeSwap = timeseries('jvm.os.free_swap')
+    const swapUsed = toGb(alignSubtract(totalSwap, new Map(freeSwap)))
+    const physTotalGb = toGb(totalMem)
+    const swapTotalGb = toGb(totalSwap)
+    osmemChart.setOption({
+      tooltip: { trigger: 'axis', backgroundColor: '#1c2333', borderColor: '#30363d', textStyle: { color: '#e6edf3' }, valueFormatter: (v) => `${v.toFixed(2)} GB` },
+      legend: { data: ['物理内存总量', '物理内存已用', '交换总量', '交换已用'], top: 4, textStyle: { color: '#e6edf3' } },
+      grid: { left: 60, right: 20, top: 30, bottom: 30 },
+      xAxis: { type: 'time', axisLine: { lineStyle: { color: '#30363d' } }, axisLabel: { color: '#8b949e' } },
+      yAxis: { type: 'value', axisLabel: { color: '#8b949e' }, splitLine: { lineStyle: { color: '#21262d' } } },
+      color: ['#8b949e', '#00e676', '#a076ff', '#ffb74d'],
+      series: [
+        { ...gbSeries(physTotalGb, '#8b949e', '物理内存总量'), lineStyle: { color: '#8b949e', width: 1, type: 'dashed' } },
+        gbSeries(physUsed, '#00e676', '物理内存已用'),
+        { ...gbSeries(swapTotalGb, '#a076ff', '交换总量'), lineStyle: { color: '#a076ff', width: 1, type: 'dashed' } },
+        gbSeries(swapUsed, '#ffb74d', '交换已用')
+      ]
+    }, true)
+  }
+
+  // 磁盘 IO 吞吐 (MB/s, 全盘聚合)
+  const diskioChart = echarts.getInstanceByDom(document.getElementById('diskio'))
+  if (diskioChart) {
+    const read = sumByTime('jvm.disk.read_throughput').map(([t, v]) => [t, v / 1048576])
+    const write = sumByTime('jvm.disk.write_throughput').map(([t, v]) => [t, v / 1048576])
+    diskioChart.setOption({
+      tooltip: { trigger: 'axis', backgroundColor: '#1c2333', borderColor: '#30363d', textStyle: { color: '#e6edf3' }, valueFormatter: (v) => `${v} MB/s` },
+      legend: { data: ['读', '写'], top: 4, textStyle: { color: '#e6edf3' } },
+      grid: { left: 60, right: 20, top: 30, bottom: 30 },
+      xAxis: { type: 'time', axisLine: { lineStyle: { color: '#30363d' } }, axisLabel: { color: '#8b949e' } },
+      yAxis: { type: 'value', axisLabel: { color: '#8b949e' }, splitLine: { lineStyle: { color: '#21262d' } } },
+      color: ['#00b368', '#ff5252'],
+      series: [gbSeries(read, '#00b368', '读'), gbSeries(write, '#ff5252', '写')]
+    }, true)
+  }
+
+  // 网络吞吐 (KB/s, 全网卡聚合)
+  const networkChart = echarts.getInstanceByDom(document.getElementById('network'))
+  if (networkChart) {
+    const recv = sumByTime('jvm.network.receive_throughput').map(([t, v]) => [t, v / 1024])
+    const send = sumByTime('jvm.network.send_throughput').map(([t, v]) => [t, v / 1024])
+    networkChart.setOption({
+      tooltip: { trigger: 'axis', backgroundColor: '#1c2333', borderColor: '#30363d', textStyle: { color: '#e6edf3' }, valueFormatter: (v) => `${v} KB/s` },
+      legend: { data: ['接收', '发送'], top: 4, textStyle: { color: '#e6edf3' } },
+      grid: { left: 60, right: 20, top: 30, bottom: 30 },
+      xAxis: { type: 'time', axisLine: { lineStyle: { color: '#30363d' } }, axisLabel: { color: '#8b949e' } },
+      yAxis: { type: 'value', axisLabel: { color: '#8b949e' }, splitLine: { lineStyle: { color: '#21262d' } } },
+      color: ['#00d2ff', '#ff7ab6'],
+      series: [gbSeries(recv, '#00d2ff', '接收'), gbSeries(send, '#ff7ab6', '发送')]
     }, true)
   }
 }

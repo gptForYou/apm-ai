@@ -50,8 +50,8 @@ public abstract class AbstractMybatisLogStorage implements LogStorage {
     }
 
     @Override
-    public List<LogDTO> queryLogs(long startTime, long endTime, String level, String traceId, int limit, int offset) {
-        LambdaQueryWrapper<ApmLogEntity> wrapper = buildWrapper(startTime, endTime, level, traceId);
+    public List<LogDTO> queryLogs(long startTime, long endTime, String service, String level, String traceId, int limit, int offset) {
+        LambdaQueryWrapper<ApmLogEntity> wrapper = buildWrapper(startTime, endTime, service, level, traceId);
         wrapper.orderByDesc(ApmLogEntity::getLogTime);
         Page<ApmLogEntity> page = new Page<>(offset / Math.max(limit, 1) + 1, Math.max(limit, 1));
         IPage<ApmLogEntity> result = logMapper.selectPage(page, wrapper);
@@ -59,15 +59,18 @@ public abstract class AbstractMybatisLogStorage implements LogStorage {
     }
 
     @Override
-    public long countLogs(long startTime, long endTime, String level, String traceId) {
-        LambdaQueryWrapper<ApmLogEntity> wrapper = buildWrapper(startTime, endTime, level, traceId);
+    public long countLogs(long startTime, long endTime, String service, String level, String traceId) {
+        LambdaQueryWrapper<ApmLogEntity> wrapper = buildWrapper(startTime, endTime, service, level, traceId);
         return logMapper.selectCount(wrapper);
     }
 
-    private LambdaQueryWrapper<ApmLogEntity> buildWrapper(long startTime, long endTime, String level, String traceId) {
+    private LambdaQueryWrapper<ApmLogEntity> buildWrapper(long startTime, long endTime, String service, String level, String traceId) {
         LambdaQueryWrapper<ApmLogEntity> wrapper = new LambdaQueryWrapper<>();
         wrapper.ge(ApmLogEntity::getLogTime, startTime)
                 .le(ApmLogEntity::getLogTime, endTime);
+        if (service != null && !service.trim().isEmpty()) {
+            wrapper.eq(ApmLogEntity::getServiceName, service.trim());
+        }
         if (level != null && !level.trim().isEmpty()) {
             wrapper.eq(ApmLogEntity::getLogLevel, level.trim().toUpperCase());
         }

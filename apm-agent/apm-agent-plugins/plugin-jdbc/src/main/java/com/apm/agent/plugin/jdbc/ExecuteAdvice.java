@@ -162,7 +162,13 @@ public class ExecuteAdvice {
             return extractHostPort(url);
         }
         if (lower.startsWith("jdbc:h2:")) {
-            return "h2:" + url.substring("jdbc:h2:".length());
+            String rest = url.substring("jdbc:h2:".length());
+            // 去掉连接参数（; 或 ? 之后），如 jdbc:h2:mem:apm_demo;DB_CLOSE_DELAY=-1 → h2:mem:apm_demo
+            int semi = rest.indexOf(';');
+            int question = rest.indexOf('?');
+            if (semi >= 0) rest = rest.substring(0, semi);
+            else if (question >= 0) rest = rest.substring(0, question);
+            return "h2:" + rest;
         }
         if (lower.startsWith("jdbc:postgresql:") || lower.startsWith("jdbc:sqlserver:")) {
             return extractHostPort(url);
@@ -207,10 +213,12 @@ public class ExecuteAdvice {
         }
         if (lower.startsWith("h2:")) {
             String rest = peer.substring(3);
+            // peer 已去掉连接参数；取冒号后（mem:apm_demo → apm_demo）或整个 rest
             int colon = rest.lastIndexOf(':');
             if (colon >= 0 && colon < rest.length() - 1) {
                 return rest.substring(colon + 1);
             }
+            if (colon >= 0) return rest.substring(colon + 1);
             return rest;
         }
         return null;

@@ -177,16 +177,22 @@ public class JdbcConnectionAdvice {
     private static String extractH2Peer(String url) {
         // jdbc:h2:mem:testdb 或 jdbc:h2:tcp://host:port/path 或 jdbc:h2:file:path
         String lower = url.toLowerCase();
+        String rest = url.substring("jdbc:h2:".length());
+        // 去掉连接参数（; 或 ? 之后），如 mem:apm_demo;DB_CLOSE_DELAY=-1 → mem:apm_demo
+        int semi = rest.indexOf(';');
+        int question = rest.indexOf('?');
+        if (semi >= 0) rest = rest.substring(0, semi);
+        else if (question >= 0) rest = rest.substring(0, question);
         if (lower.contains(":mem:")) {
-            return "h2:mem";
+            return "h2:mem:" + rest.substring(rest.indexOf(':') + 1);
         }
         if (lower.contains(":tcp:")) {
             return extractHostPortFromStandardUrl(url);
         }
         if (lower.contains(":file:")) {
-            return "h2:file";
+            return "h2:file:" + rest.substring(rest.indexOf(':') + 1);
         }
-        return "h2:" + url.substring("jdbc:h2:".length());
+        return "h2:" + rest;
     }
 
     private static String truncate(String s) {

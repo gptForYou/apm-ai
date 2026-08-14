@@ -15,20 +15,20 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * JDBC 追踪插件 —— 通过 ByteBuddy 拦截 JDBC 调用链
+ * JDBC 杩借釜鎻掍欢 鈥斺€?閫氳繃 ByteBuddy 鎷︽埅 JDBC 璋冪敤閾?
  * <p>
- * 拦截点：
+ * 鎷︽埅鐐癸細
  * <ul>
- *   <li>Connection.prepareStatement(String sql) —— 捕获 SQL 文本 (PrepareStatementAdvice)</li>
- *   <li>PreparedStatement.execute*() —— 创建 Span 并上报 (ExecuteAdvice)</li>
+ *   <li>Connection.prepareStatement(String sql) 鈥斺€?鎹曡幏 SQL 鏂囨湰 (PrepareStatementAdvice)</li>
+ *   <li>PreparedStatement.execute*() 鈥斺€?鍒涘缓 Span 骞朵笂鎶?(ExecuteAdvice)</li>
  * </ul>
- * Advice 类为 top-level 类（非内部类），避免 ByteBuddy 内联 Advice 时因跨 ClassLoader 访问
- * 合成 access$ 方法触发 IllegalAccessError。
+ * Advice 绫讳负 top-level 绫伙紙闈炲唴閮ㄧ被锛夛紝閬垮厤 ByteBuddy 鍐呰仈 Advice 鏃跺洜璺?ClassLoader 璁块棶
+ * 鍚堟垚 access$ 鏂规硶瑙﹀彂 IllegalAccessError銆?
  * <p>
- * SQL 通过独立的 JdbcSqlHolder 从 prepareStatement 传递到 execute 方法。
+ * SQL 閫氳繃鐙珛鐨?JdbcSqlHolder 浠?prepareStatement 浼犻€掑埌 execute 鏂规硶銆?
  * <p>
- * 注意：BeetlSQL 3.x 的 SQL 拦截由 BeetlSqlPlugin（BaseSQLExecutor.run）覆盖，
- * 本插件只处理通过 JdbcTemplate / 原生 JDBC 执行的 SQL。
+ * 娉ㄦ剰锛欱eetlSQL 3.x 鐨?SQL 鎷︽埅鐢?BeetlSqlPlugin锛圔aseSQLExecutor.run锛夎鐩栵紝
+ * 鏈彃浠跺彧澶勭悊閫氳繃 JdbcTemplate / 鍘熺敓 JDBC 鎵ц鐨?SQL銆?
  */
 public class JdbcPlugin implements ApmPlugin {
 
@@ -40,16 +40,16 @@ public class JdbcPlugin implements ApmPlugin {
     }
 
     /**
-     * Java 5 (major 49) 之前的字节码常量池不足以承载 ByteBuddy Advice 织入所需的条目
-     * （如 invokedynamic / MethodHandle 类型），直接跳过以规避
-     * IllegalStateException: Cannot write type to constant pool。
+     * Java 5 (major 49) 涔嬪墠鐨勫瓧鑺傜爜甯搁噺姹犱笉瓒充互鎵胯浇 ByteBuddy Advice 缁囧叆鎵€闇€鐨勬潯鐩?
+     * 锛堝 invokedynamic / MethodHandle 绫诲瀷锛夛紝鐩存帴璺宠繃浠ヨ閬?
+     * IllegalStateException: Cannot write type to constant pool銆?
      */
     private static boolean isOldBytecode(TypeDescription typeDesc, ClassLoader cl) {
         try {
             ClassFileVersion v = ClassFileVersion.of(typeDesc, ClassFileLocator.ForClassLoader.of(cl));
             return v.getMajorVersion() < 45;
         } catch (Throwable t) {
-            return true; // 无法判定版本时保守跳过
+            return true; // 鏃犳硶鍒ゅ畾鐗堟湰鏃朵繚瀹堣烦杩?
         }
     }
 
@@ -59,12 +59,11 @@ public class JdbcPlugin implements ApmPlugin {
 
         return agentBuilder
                 // 1. 拦截 Connection.prepareStatement 捕获 SQL
-                //    排除 mysql/h2：由专用插件（plugin-mysql / plugin-h2）处理，避免重复埋点
+                //    排除 mysql/oracle：由专用插件处理，避免重复埋点；H2/其他驱动由本插件处理
                 .type(ElementMatchers.nameEndsWith("Connection")
                         .and(ElementMatchers.not(ElementMatchers.nameStartsWith("java")))
                         .and(ElementMatchers.not(ElementMatchers.nameStartsWith("com.zaxxer.hikari")))
                         .and(ElementMatchers.not(ElementMatchers.nameStartsWith("com.mysql.")))
-                        .and(ElementMatchers.not(ElementMatchers.nameStartsWith("org.h2.")))
                         .and(ElementMatchers.not(ElementMatchers.nameStartsWith("oracle.jdbc."))))
                 .transform((builder, typeDesc, cl, pd) -> {
                     if (isOldBytecode(typeDesc, cl)) {
@@ -75,12 +74,11 @@ public class JdbcPlugin implements ApmPlugin {
                                     .and(ElementMatchers.takesArguments(1))
                                     .and(ElementMatchers.takesArgument(0, String.class))));
                 })
-                // 2. 拦截 DriverManager.getConnection 和 DataSource.getConnection 捕获数据库地址
+                // 2. 拦截 Driver.connect 捕获数据库地址
                 .type(ElementMatchers.nameContains("Driver")
                         .and(ElementMatchers.hasSuperType(ElementMatchers.named("java.sql.Driver")))
                         .and(ElementMatchers.not(ElementMatchers.nameStartsWith("java")))
                         .and(ElementMatchers.not(ElementMatchers.nameStartsWith("com.mysql.")))
-                        .and(ElementMatchers.not(ElementMatchers.nameStartsWith("org.h2.")))
                         .and(ElementMatchers.not(ElementMatchers.nameStartsWith("oracle.jdbc."))))
                 .transform((builder, typeDesc, cl, pd) -> {
                     if (isOldBytecode(typeDesc, cl)) {
@@ -96,7 +94,6 @@ public class JdbcPlugin implements ApmPlugin {
                         .and(ElementMatchers.not(ElementMatchers.nameStartsWith("java")))
                         .and(ElementMatchers.not(ElementMatchers.nameStartsWith("com.zaxxer.hikari")))
                         .and(ElementMatchers.not(ElementMatchers.nameStartsWith("com.mysql.")))
-                        .and(ElementMatchers.not(ElementMatchers.nameStartsWith("org.h2.")))
                         .and(ElementMatchers.not(ElementMatchers.nameStartsWith("oracle.jdbc."))))
                 .transform((builder, typeDesc, cl, pd) -> {
                     if (isOldBytecode(typeDesc, cl)) {
@@ -134,3 +131,4 @@ public class JdbcPlugin implements ApmPlugin {
                 });
     }
 }
+

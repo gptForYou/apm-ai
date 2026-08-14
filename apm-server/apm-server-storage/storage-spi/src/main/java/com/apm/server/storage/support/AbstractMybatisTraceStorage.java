@@ -249,6 +249,16 @@ public abstract class AbstractMybatisTraceStorage implements TraceStorage {
     }
 
     @Override
+    public List<SpanDTO> queryDatabaseSpans(long startTime, long endTime, String serviceName, int limit) {
+        List<ApmSpanEntity> rows = spanMapper.queryDatabaseSpans(startTime, endTime, serviceName, limit);
+        List<SpanDTO> spans = new ArrayList<>();
+        for (ApmSpanEntity row : rows) {
+            spans.add(mapRow(row));
+        }
+        return spans;
+    }
+
+    @Override
     public List<String> queryServiceNames(long startTime) {
         return spanMapper.queryServiceNames(startTime);
     }

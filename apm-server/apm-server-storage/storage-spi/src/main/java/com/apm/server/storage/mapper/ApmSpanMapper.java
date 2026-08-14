@@ -55,6 +55,15 @@ public interface ApmSpanMapper extends BaseMapper<ApmSpanEntity> {
     List<ApmSpanEntity> queryExitSpans(@Param("startTime") long startTime);
 
     /**
+     * 查询时间窗口内的 DATABASE 层 span（用于 SQL 语句监控聚合），忽略分页插件（SQL 见 mapper/ApmSpanMapper.xml）
+     */
+    @InterceptorIgnore(tenantLine = "true")
+    List<ApmSpanEntity> queryDatabaseSpans(@Param("startTime") long startTime,
+                                           @Param("endTime") long endTime,
+                                           @Param("serviceName") String serviceName,
+                                           @Param("limit") int limit);
+
+    /**
      * 查询时间窗口内出现过的真实服务名（从 ENTRY span 识别）（SQL 见 mapper/ApmSpanMapper.xml）
      */
     List<String> queryServiceNames(@Param("startTime") long startTime);

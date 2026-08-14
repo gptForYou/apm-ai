@@ -57,6 +57,12 @@
         SELECT * FROM apm_span WHERE span_type = 'EXIT' AND start_time &gt;= #{startTime} ORDER BY start_time DESC LIMIT 10000
     </select>
 
+    <select id="queryDatabaseSpans" resultType="com.apm.server.storage.entity.ApmSpanEntity">
+        SELECT * FROM apm_span WHERE span_layer = 'DATABASE' AND start_time BETWEEN #{startTime} AND #{endTime}
+        <if test="serviceName != null and serviceName != ''"> AND service_name = #{serviceName}</if>
+        ORDER BY start_time DESC LIMIT #{limit}
+    </select>
+
     <select id="queryServiceNames" resultType="string">
         SELECT DISTINCT service_name FROM apm_span WHERE span_type = 'ENTRY' AND start_time &gt;= #{startTime}
     </select>
