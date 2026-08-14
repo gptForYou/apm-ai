@@ -1,11 +1,15 @@
 package com.apm.server.config;
 
+import com.apm.server.storage.h2.H2JvmMetricStorage;
 import com.apm.server.storage.h2.H2LogStorage;
 import com.apm.server.storage.h2.H2TraceStorage;
+import com.apm.server.storage.mapper.ApmJvmMetricMapper;
 import com.apm.server.storage.mapper.ApmLogMapper;
 import com.apm.server.storage.mapper.ApmSpanMapper;
+import com.apm.server.storage.mysql.MysqlJvmMetricStorage;
 import com.apm.server.storage.mysql.MysqlLogStorage;
 import com.apm.server.storage.mysql.MysqlTraceStorage;
+import com.apm.server.storage.spi.JvmMetricStorage;
 import com.apm.server.storage.spi.LogStorage;
 import com.apm.server.storage.spi.TraceStorage;
 import com.baomidou.mybatisplus.annotation.DbType;
@@ -55,6 +59,18 @@ public class StorageConfig {
             return storage;
         }
         H2LogStorage storage = new H2LogStorage(logMapper, jdbcTemplate);
+        storage.init();
+        return storage;
+    }
+
+    @Bean
+    public JvmMetricStorage jvmMetricStorage(ApmJvmMetricMapper metricMapper, JdbcTemplate jdbcTemplate) {
+        if ("mysql".equalsIgnoreCase(storageType)) {
+            MysqlJvmMetricStorage storage = new MysqlJvmMetricStorage(metricMapper, jdbcTemplate);
+            storage.init();
+            return storage;
+        }
+        H2JvmMetricStorage storage = new H2JvmMetricStorage(metricMapper, jdbcTemplate);
         storage.init();
         return storage;
     }

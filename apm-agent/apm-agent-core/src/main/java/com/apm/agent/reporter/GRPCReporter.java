@@ -8,6 +8,8 @@ import com.apm.protocol.log.LogEntry;
 import com.apm.protocol.log.LogLevel;
 import com.apm.protocol.log.LogReport;
 import com.apm.protocol.log.LogReportServiceGrpc;
+import com.apm.protocol.metric.MetricReport;
+import com.apm.protocol.metric.MetricReportServiceGrpc;
 import com.apm.protocol.trace.*;
 import io.grpc.ManagedChannel;
 import io.grpc.ManagedChannelBuilder;
@@ -36,6 +38,7 @@ public class GRPCReporter implements SpanReporter {
     private ManagedChannel channel;
     private TraceReportServiceGrpc.TraceReportServiceBlockingStub stub;
     private LogReportServiceGrpc.LogReportServiceBlockingStub logStub;
+    private MetricReportServiceGrpc.MetricReportServiceBlockingStub metricStub;
 
     public GRPCReporter(AgentConfig config) {
         this.config = config;
@@ -59,6 +62,7 @@ public class GRPCReporter implements SpanReporter {
                 .build();
         this.stub = TraceReportServiceGrpc.newBlockingStub(channel);
         this.logStub = LogReportServiceGrpc.newBlockingStub(channel);
+        this.metricStub = MetricReportServiceGrpc.newBlockingStub(channel);
 
         // 定时批量发送
         scheduler.scheduleWithFixedDelay(this::flush, config.getReportIntervalMs(),
@@ -86,6 +90,18 @@ public class GRPCReporter implements SpanReporter {
         boolean offered = logQueue.offer(entry);
         if (!offered) {
             logger.debug("[APM-Agent] Log queue full, log dropped");
+        }
+    }
+
+    /**
+     * 上报一批 JVM 指标（同步发送，指标低频所以直接 gRPC 调用）
+     */
+    public void reportMetric(MetricReport report) {
+        if (report == null || metricStub == null) return;
+        try {
+            metricStub.report(report);
+        } catch (Exception e) {
+            logger.warn("[APM-Agent] Metric report failed: {}", e.getMessage());
         }
     }
 

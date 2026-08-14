@@ -3,7 +3,9 @@ package com.apm.server.config;
 import com.apm.server.analyzer.SpanEventHandler;
 import com.apm.server.analyzer.SpanEventProducer;
 import com.apm.server.receiver.LogReceiverService;
+import com.apm.server.receiver.MetricReceiverService;
 import com.apm.server.receiver.TraceReceiverService;
+import com.apm.server.storage.spi.JvmMetricStorage;
 import com.apm.server.storage.spi.LogStorage;
 import com.apm.server.storage.spi.TraceStorage;
 import io.grpc.Server;
@@ -36,8 +38,9 @@ public class GrpcServerConfig {
     }
 
     @Bean(initMethod = "start", destroyMethod = "stop")
-    public GrpcServerLauncher grpcServerLauncher(SpanEventProducer producer, LogStorage logStorage) {
-        return new GrpcServerLauncher(producer, logStorage, grpcPort);
+    public GrpcServerLauncher grpcServerLauncher(SpanEventProducer producer, LogStorage logStorage,
+                                                 JvmMetricStorage jvmMetricStorage) {
+        return new GrpcServerLauncher(producer, logStorage, jvmMetricStorage, grpcPort);
     }
 
     @Bean
@@ -51,21 +54,26 @@ public class GrpcServerConfig {
     public static class GrpcServerLauncher {
         private final SpanEventProducer producer;
         private final LogStorage logStorage;
+        private final JvmMetricStorage jvmMetricStorage;
         private final int port;
         private Server server;
 
-        public GrpcServerLauncher(SpanEventProducer producer, LogStorage logStorage, int port) {
+        public GrpcServerLauncher(SpanEventProducer producer, LogStorage logStorage,
+                                  JvmMetricStorage jvmMetricStorage, int port) {
             this.producer = producer;
             this.logStorage = logStorage;
+            this.jvmMetricStorage = jvmMetricStorage;
             this.port = port;
         }
 
         public void start() throws IOException {
             TraceReceiverService traceService = new TraceReceiverService(producer);
             LogReceiverService logService = new LogReceiverService(logStorage);
+            MetricReceiverService metricService = new MetricReceiverService(jvmMetricStorage);
             server = ServerBuilder.forPort(port)
                     .addService(traceService)
                     .addService(logService)
+                    .addService(metricService)
                     .build()
                     .start();
             LoggerFactory.getLogger(GrpcServerLauncher.class)

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.apm.server.storage.mapper.ApmJvmMetricMapper">
+
+    <insert id="batchInsertMetrics" parameterType="list">
+        INSERT INTO apm_jvm_metric (service_name, service_instance, metric_name, metric_value, metric_time, tags) VALUES
+        <foreach collection="list" item="m" separator=",">
+            (#{m.serviceName}, #{m.serviceInstance}, #{m.metricName},
+            #{m.metricValue}, #{m.metricTime}, #{m.tags})
+        </foreach>
+    </insert>
+
+</mapper>

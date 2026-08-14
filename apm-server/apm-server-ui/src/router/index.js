@@ -17,6 +17,11 @@ const routes = [
     component: () => import('../views/LogQuery.vue')
   },
   {
+    path: '/jvm',
+    name: 'JvmMetrics',
+    component: () => import('../views/JvmMetrics.vue')
+  },
+  {
     path: '/trace/:traceId',
     name: 'TraceDetail',
     component: () => import('../views/TraceDetail.vue')
