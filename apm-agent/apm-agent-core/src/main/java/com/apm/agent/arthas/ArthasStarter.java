@@ -1,0 +1,180 @@
+package com.apm.agent.arthas;
+
+import com.apm.agent.config.AgentConfig;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.lang.management.ManagementFactory;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * 在 Agent 启动时自动拉起 Arthas（独立 arthas-boot 进程，attach 本 JVM），
+ * 启动其 Http API（默认 :8563），成功后把地址随 Trace 上报 Server。
+ * <p>
+ * 与手动 `java -jar arthas-boot.jar` 等价，故不要求业务 JVM 自带 tools.jar；
+ * 独立进程用 JDK 运行（见 {@link #resolveJava()}）。
+ */
+public class ArthasStarter {
+
+    private static final Logger logger = LoggerFactory.getLogger(ArthasStarter.class);
+
+    private final AgentConfig config;
+    private volatile String httpUrl;
+    private volatile Process process;
+
+    public ArthasStarter(AgentConfig config) {
+        this.config = config;
+    }
+
+    public void start() {
+        if (!config.isArthasEnabled()) {
+            return;
+        }
+        Thread t = new Thread(this::attach, "apm-arthas-boot");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    public String getHttpUrl() {
+        return httpUrl;
+    }
+
+    private void attach() {
+        try {
+            File bootJar = locateBootJar();
+            if (bootJar == null) {
+                logger.warn("[APM-Arthas] 未找到 arthas-boot.jar，无法自attach。请配置 apm.agent.arthas.home");
+                return;
+            }
+            String javaExe = resolveJava();
+            String pid = currentPid();
+            String port = String.valueOf(config.getArthasPort());
+            String appName = config.getServiceName();
+
+            logger.info("[APM-Arthas] 拉起 arthas-boot attach pid={}, port={}, app={}", pid, port, appName);
+            ProcessBuilder pb = new ProcessBuilder(
+                    javaExe, "-jar", bootJar.getAbsolutePath(),
+                    "--attach-only",
+                    "--http-port", port,
+                    "--app-name", appName,
+                    "--target-ip", "127.0.0.1",
+                    pid);
+            pb.redirectErrorStream(true);
+            File outLog = new File(System.getProperty("java.io.tmpdir"), "apm-arthas-boot.log");
+            pb.redirectOutput(outLog);
+            process = pb.start();
+
+            // --attach-only 模式下 arthas-boot attach 完成后即退出（http server 存活于目标 JVM）
+            boolean alive = process.waitFor(10, TimeUnit.SECONDS);
+            if (alive) {
+                process.destroyForcibly();
+                logger.warn("[APM-Arthas] arthas-boot 未在 10s 内退出，强制终止。日志: {}", outLog);
+            }
+
+            String url = "http://127.0.0.1:" + config.getArthasPort();
+            if (waitHttpReady(url, 15000)) {
+                httpUrl = url;
+                logger.info("[APM-Arthas] Arthas Http API 就绪: {}", httpUrl);
+            } else {
+                logger.warn("[APM-Arthas] Arthas Http API {} 未就绪（可能 attach 失败或端口冲突）。日志: {}", url, outLog.getAbsolutePath());
+            }
+        } catch (Throwable e) {
+            logger.warn("[APM-Arthas] 自attach 异常: {}", e.toString());
+        }
+    }
+
+    private File locateBootJar() {
+        String home = config.getArthasHome();
+        if (home != null && !home.trim().isEmpty()) {
+            File f = new File(home, "arthas-boot.jar");
+            if (f.exists()) {
+                return f;
+            }
+            logger.warn("[APM-Arthas] {} 下无 arthas-boot.jar，尝试 classpath 资源", home);
+        }
+        // 尝试从 classpath 资源导出
+        try (InputStream is = ArthasStarter.class.getClassLoader().getResourceAsStream("arthas/arthas-boot.jar")) {
+            if (is == null) {
+                return null;
+            }
+            File tmp = new File(System.getProperty("java.io.tmpdir"), "apm-arthas-boot.jar");
+            try (OutputStream os = new FileOutputStream(tmp)) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = is.read(buf)) != -1) {
+                    os.write(buf, 0, n);
+                }
+            }
+            return tmp;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * 解析用于运行 arthas-boot 的 java 可执行文件。
+     * 优先级：配置 apm.agent.arthas.java > 环境变量 JAVA_HOME > 当前 java.home。
+     */
+    private String resolveJava() {
+        String configured = config.getArthasJava();
+        if (configured != null && !configured.trim().isEmpty()) {
+            File f = new File(configured.trim());
+            if (f.isFile()) {
+                return f.getAbsolutePath();
+            }
+        }
+        String javaHomeEnv = System.getenv("JAVA_HOME");
+        if (javaHomeEnv != null && !javaHomeEnv.trim().isEmpty()) {
+            String candidate = new File(new File(javaHomeEnv.trim(), "bin"), "java.exe").getPath();
+            if (new File(candidate).isFile()) {
+                return candidate;
+            }
+        }
+        String javaHomeProp = System.getProperty("java.home");
+        File jdkHome = new File(javaHomeProp);
+        String candidate = new File(new File(jdkHome, "bin"), "java.exe").getPath();
+        if (new File(candidate).isFile()) {
+            return candidate;
+        }
+        return "java";
+    }
+
+    private String currentPid() {
+        String name = ManagementFactory.getRuntimeMXBean().getName();
+        int idx = name.indexOf('@');
+        return idx > 0 ? name.substring(0, idx) : name;
+    }
+
+    private boolean waitHttpReady(String url, long timeoutMs) {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        while (System.currentTimeMillis() < deadline) {
+            String host;
+            int port;
+            try {
+                java.net.URI uri = java.net.URI.create(url);
+                host = uri.getHost();
+                port = uri.getPort();
+            } catch (Exception e) {
+                return false;
+            }
+            try (Socket socket = new Socket()) {
+                socket.connect(new InetSocketAddress(host, port), 1000);
+                return true;
+            } catch (Exception ignore) {
+                try {
+                    TimeUnit.MILLISECONDS.sleep(500);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    return false;
+                }
+            }
+        }
+        return false;
+    }
+}

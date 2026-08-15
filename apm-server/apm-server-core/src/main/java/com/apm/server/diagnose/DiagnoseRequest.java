@@ -18,6 +18,9 @@ public class DiagnoseRequest {
     /** 目标服务（仅记录） */
     private String serviceName;
 
+    /** 目标服务实例（仅记录，优先用于路由 Arthas 地址） */
+    private String instanceId;
+
     /** 关联 traceId */
     private String traceId;
 

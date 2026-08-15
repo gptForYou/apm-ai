@@ -19,6 +19,9 @@ public class DiagnoseResult {
     /** 目标服务 */
     private String serviceName;
 
+    /** 目标服务实例（同 traceId 上报的实例，可为空） */
+    private String instanceId;
+
     /** 关联的 traceId（可为空） */
     private String traceId;
 
@@ -39,6 +42,9 @@ public class DiagnoseResult {
 
     /** 命令耗时（毫秒） */
     private long durationMs;
+
+    /** 本次命令实际发送的 Arthas Http API 地址 */
+    private String targetBaseUrl;
 
     /** 原始响应 JSON */
     private String rawJson;

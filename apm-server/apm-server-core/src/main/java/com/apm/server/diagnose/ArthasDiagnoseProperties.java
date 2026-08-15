@@ -3,6 +3,9 @@ package com.apm.server.diagnose;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
+import java.util.HashMap;
+import java.util.Map;
+
 /**
  * Arthas 诊断模块配置
  * <p>
@@ -41,6 +44,13 @@ public class ArthasDiagnoseProperties {
 
     /** 轮询窗口（毫秒），自动诊断每次向前扫描的时间段 */
     private long pollWindowMs = 30000;
+
+    /**
+     * 按服务名路由的 Arthas Http API 地址（多服务/多机部署时使用）。
+     * key=serviceName，value=http://host:8563；未匹配到则回退 baseUrl。
+     * 示例：demo-app: http://127.0.0.1:8563, module-mng: http://192.168.1.10:8563
+     */
+    private Map<String, String> targets = new HashMap<>();
 
     public boolean isEnabled() {
         return enabled;
@@ -120,5 +130,26 @@ public class ArthasDiagnoseProperties {
 
     public void setPollWindowMs(long pollWindowMs) {
         this.pollWindowMs = pollWindowMs;
+    }
+
+    public Map<String, String> getTargets() {
+        return targets;
+    }
+
+    public void setTargets(Map<String, String> targets) {
+        this.targets = targets;
+    }
+
+    /**
+     * 按服务名解析 Arthas Http API 地址；未配置则回退 baseUrl
+     */
+    public String resolveBaseUrl(String serviceName) {
+        if (serviceName != null && targets != null) {
+            String url = targets.get(serviceName);
+            if (url != null && !url.trim().isEmpty()) {
+                return url.trim();
+            }
+        }
+        return baseUrl;
     }
 }

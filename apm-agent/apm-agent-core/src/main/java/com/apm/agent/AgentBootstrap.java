@@ -58,6 +58,11 @@ public class AgentBootstrap {
             // 3. 设置全局 reporter（供 TraceContext span 完成时上报）
             TraceContext.setReporter(reporter);
 
+            // 3.5 按需自attach Arthas（诊断模块），成功后地址随 Trace 上报
+            com.apm.agent.arthas.ArthasStarter arthasStarter = new com.apm.agent.arthas.ArthasStarter(config);
+            arthasStarter.start();
+            reporter.setArthasUrlSupplier(arthasStarter::getHttpUrl);
+
             // 4. 安装 ByteBuddy 插件
             PluginInstaller.install(instrumentation, config, reporter);
 

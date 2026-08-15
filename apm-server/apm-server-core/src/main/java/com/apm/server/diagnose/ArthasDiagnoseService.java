@@ -37,6 +37,7 @@ public class ArthasDiagnoseService {
     private final ArthasDiagnoseProperties properties;
     private final ArthasCommandGateway gateway;
     private final TraceStorage traceStorage;
+    private final ArthasInstanceRegistry instanceRegistry;
 
     /** 结果注册表：id -> 结果 */
     private final ConcurrentHashMap<String, DiagnoseResult> resultsById = new ConcurrentHashMap<>();
@@ -51,10 +52,12 @@ public class ArthasDiagnoseService {
 
     public ArthasDiagnoseService(ArthasDiagnoseProperties properties,
                                  ArthasCommandGateway gateway,
-                                 TraceStorage traceStorage) {
+                                 TraceStorage traceStorage,
+                                 ArthasInstanceRegistry instanceRegistry) {
         this.properties = properties;
         this.gateway = gateway;
         this.traceStorage = traceStorage;
+        this.instanceRegistry = instanceRegistry;
     }
 
     // ------------------------------------------------------------------
@@ -64,7 +67,7 @@ public class ArthasDiagnoseService {
     /**
      * 执行一条诊断命令
      */
-    public DiagnoseResult run(String command, String serviceName, String traceId,
+    public DiagnoseResult run(String command, String serviceName, String instanceId, String traceId,
                               String reason, String targetClass, String targetMethod) {
         String cmd = command == null ? "" : command.trim();
         if (cmd.isEmpty()) {
@@ -85,6 +88,7 @@ public class ArthasDiagnoseService {
                 .id(newTraceId())
                 .reason(reason == null ? REASON_MANUAL : reason)
                 .serviceName(serviceName)
+                .instanceId(instanceId)
                 .traceId(traceId)
                 .targetClass(targetClass)
                 .targetMethod(targetMethod)
@@ -94,7 +98,15 @@ public class ArthasDiagnoseService {
                 .build();
 
         try {
-            ArthasExecResult exec = gateway.exec(cmd, properties.getExecTimeoutMs());
+            String targetBaseUrl = resolveTargetBaseUrl(serviceName, instanceId);
+            if (serviceName != null && !serviceName.trim().isEmpty()
+                    && !properties.getTargets().containsKey(serviceName)
+                    && !properties.getTargets().isEmpty()
+                    && !hasRegistryUrl(serviceName, instanceId)) {
+                logger.warn("[Diagnose] 服务 {} 未在 apm.diagnose.targets 中配置且无实例自报 Arthas，将回退默认 base-url={}", serviceName, targetBaseUrl);
+            }
+            ArthasExecResult exec = gateway.exec(cmd, properties.getExecTimeoutMs(), targetBaseUrl);
+            result.setTargetBaseUrl(targetBaseUrl);
             result.setDurationMs(System.currentTimeMillis() - start);
             String captured = summarize(cmd, exec.getResults());
             boolean hasData = hasCapturedData(exec.getResults());
@@ -150,13 +162,19 @@ public class ArthasDiagnoseService {
                 ? buildErrorCommand(clazzMethod[0], clazzMethod[1])
                 : buildSlowCommand(clazzMethod[0], clazzMethod[1]);
 
-        return run(command, trace.getServiceName(), traceId, reason,
+        return run(command, trace.getServiceName(), trace.getServiceInstance(), traceId, reason,
                 clazzMethod[0], clazzMethod[1]);
     }
 
-    public List<DiagnoseResult> list(int limit) {
+    public List<DiagnoseResult> list(int limit, String traceId) {
         if (limit <= 0) limit = 50;
         List<DiagnoseResult> all = new ArrayList<>(recentResults);
+        if (traceId != null && !traceId.trim().isEmpty()) {
+            String key = traceId.trim().toLowerCase();
+            all = all.stream()
+                    .filter(r -> r.getTraceId() != null && r.getTraceId().toLowerCase().contains(key))
+                    .collect(java.util.stream.Collectors.toList());
+        }
         return all.size() > limit ? all.subList(0, limit) : all;
     }
 
@@ -166,6 +184,43 @@ public class ArthasDiagnoseService {
 
     public int count() {
         return diagnoseCount.get();
+    }
+
+    /**
+     * 已注册实例列表（供 UI 选择诊断目标）
+     */
+    public List<ArthasInstanceRegistry.InstanceInfo> listInstances() {
+        return instanceRegistry.list();
+    }
+
+    // ------------------------------------------------------------------
+    // Arthas 地址路由
+    // ------------------------------------------------------------------
+
+    /**
+     * 解析命令应发送到的 Arthas Http API 地址：
+     * 优先取该实例自报的 arthasUrl（Agent 内自attach），回退 apm.diagnose.targets 按服务名配置，
+     * 最终回退 apm.diagnose.base-url。
+     */
+    String resolveTargetBaseUrl(String serviceName, String instanceId) {
+        ArthasInstanceRegistry.InstanceInfo inst = pickInstance(serviceName, instanceId);
+        if (inst != null && inst.getArthasUrl() != null && !inst.getArthasUrl().trim().isEmpty()) {
+            return inst.getArthasUrl().trim();
+        }
+        return properties.resolveBaseUrl(serviceName);
+    }
+
+    private boolean hasRegistryUrl(String serviceName, String instanceId) {
+        ArthasInstanceRegistry.InstanceInfo inst = pickInstance(serviceName, instanceId);
+        return inst != null && inst.getArthasUrl() != null && !inst.getArthasUrl().trim().isEmpty();
+    }
+
+    private ArthasInstanceRegistry.InstanceInfo pickInstance(String serviceName, String instanceId) {
+        ArthasInstanceRegistry.InstanceInfo inst = instanceRegistry.get(serviceName, instanceId);
+        if (inst == null) {
+            inst = instanceRegistry.getByService(serviceName);
+        }
+        return inst;
     }
 
     // ------------------------------------------------------------------
@@ -370,7 +425,14 @@ public class ArthasDiagnoseService {
         for (Map<String, Object> r : exec.getResults()) {
             Object msg = r.get("message");
             if (msg != null) {
-                sb.append('\n').append(msg);
+                String m = String.valueOf(msg);
+                if (m.contains("No class or method is affected")) {
+                    sb.append("\n目标类/方法未生效：可能是该服务未挂载 Arthas，或类未加载/方法不匹配。")
+                      .append("\n请确认 apm.diagnose.targets 已将服务名映射到其自身 Arthas Http API，")
+                      .append("且命令中的类.方法与实际类一致（可用 sm 命令核对）。");
+                    continue;
+                }
+                sb.append('\n').append(m);
             }
         }
         return sb.toString();

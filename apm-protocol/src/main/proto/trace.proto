@@ -16,6 +16,8 @@ message TraceSegmentReport {
   string service_name = 2;
   string service_instance = 3;
   repeated SpanObject spans = 4;
+  string host = 5;         // 上报实例的主机 IP（供诊断回连）
+  string arthas_url = 6;   // 该实例自attach的 Arthas Http API 地址（未启动为空）
 }
 
 message SpanObject {

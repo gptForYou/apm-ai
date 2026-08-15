@@ -3,6 +3,16 @@
     <div class="page-head">
       <h2 class="page-title">Arthas 诊断</h2>
       <a-space class="head-actions">
+        <a-input
+          v-model:value="traceIdQuery"
+          placeholder="按 Trace ID 查询"
+          allow-clear
+          style="width: 260px"
+          @pressEnter="handleSearch"
+          @change="handleSearch"
+        >
+          <template #prefix><i class="fas fa-search" style="font-size: 12px; color: #8b949e"></i></template>
+        </a-input>
         <a-select v-model:value="autoRefresh" style="width: 110px" size="small">
           <a-select-option :value="0">自动刷新关</a-select-option>
           <a-select-option :value="10">自动刷新10s</a-select-option>
@@ -16,6 +26,33 @@
         </a-button>
       </a-space>
     </div>
+
+    <a-card :bordered="false" class="query-card instance-card" title="已注册实例">
+      <template #extra>
+        <a-button type="link" size="small" @click="fetchInstances">
+          <i class="fas fa-sync" style="margin-right: 4px"></i>刷新实例
+        </a-button>
+      </template>
+      <a-table
+        :dataSource="instances"
+        :columns="instanceColumns"
+        rowKey="instanceId"
+        size="small"
+        :pagination="false"
+      >
+        <template #bodyCell="{ column, record }">
+          <template v-if="column.key === 'arthasUrl'">
+            <span v-if="record.arthasUrl" class="mono-cell good-url" title="Agent 自attach，命令将路由到此地址">{{ record.arthasUrl }}</span>
+            <span v-else class="muted">未启动</span>
+          </template>
+          <template v-if="column.key === 'actions'">
+            <a-button type="link" size="small" @click="diagnoseInstance(record)">
+              <i class="fas fa-bolt" style="margin-right: 4px"></i>对该实例诊断
+            </a-button>
+          </template>
+        </template>
+      </a-table>
+    </a-card>
 
     <a-card :bordered="false" class="query-card">
       <a-table
@@ -37,6 +74,12 @@
           </template>
           <template v-if="column.key === 'command'">
             <span class="mono-cell" :title="record.command">{{ record.command }}</span>
+          </template>
+          <template v-if="column.key === 'instanceId'">
+            <span class="mono-cell" :title="record.instanceId">{{ record.instanceId || '-' }}</span>
+          </template>
+          <template v-if="column.key === 'targetBaseUrl'">
+            <span class="mono-cell" :title="record.targetBaseUrl">{{ record.targetBaseUrl || '-' }}</span>
           </template>
           <template v-if="column.key === 'durationMs'">
             <span class="mono-cell">{{ record.durationMs }}ms</span>
@@ -78,9 +121,15 @@
           <a-descriptions-item label="服务">
             {{ current.serviceName || '-' }}
           </a-descriptions-item>
+          <a-descriptions-item label="实例">
+            <span class="mono-cell">{{ current.instanceId || '-' }}</span>
+          </a-descriptions-item>
           <a-descriptions-item label="Trace ID" :span="2">
             <router-link v-if="current.traceId" :to="`/trace/${current.traceId}`" class="trace-link">{{ current.traceId }}</router-link>
             <span v-else class="muted">-</span>
+          </a-descriptions-item>
+          <a-descriptions-item label="目标地址" :span="2">
+            <span class="mono-cell">{{ current.targetBaseUrl || '-' }}</span>
           </a-descriptions-item>
           <a-descriptions-item label="命令" :span="2">
             <span class="mono-cell">{{ current.command || '-' }}</span>
@@ -128,7 +177,7 @@
             />
           </a-form-item>
           <a-row :gutter="12">
-            <a-col :span="8">
+            <a-col :span="6">
               <a-form-item label="原因">
                 <a-select v-model:value="triggerReason">
                   <a-select-option value="MANUAL">MANUAL</a-select-option>
@@ -137,12 +186,17 @@
                 </a-select>
               </a-form-item>
             </a-col>
-            <a-col :span="8">
+            <a-col :span="6">
               <a-form-item label="服务名">
                 <a-input v-model:value="triggerServiceName" placeholder="服务名(可选)" />
               </a-form-item>
             </a-col>
-            <a-col :span="8">
+            <a-col :span="6">
+              <a-form-item label="实例 ID">
+                <a-input v-model:value="triggerInstanceId" placeholder="实例ID(可选)" />
+              </a-form-item>
+            </a-col>
+            <a-col :span="6">
               <a-form-item label="Trace ID">
                 <a-input v-model:value="triggerTraceId" placeholder="Trace ID(可选)" />
               </a-form-item>
@@ -173,8 +227,10 @@ import dayjs from 'dayjs'
 import { message } from 'ant-design-vue'
 
 const diagnoses = ref([])
+const instances = ref([])
 const loading = ref(false)
 const autoRefresh = ref(10)
+const traceIdQuery = ref('')
 const detailVisible = ref(false)
 const current = ref(null)
 const activeTab = ref('summary')
@@ -183,6 +239,7 @@ const triggerMode = ref('command')
 const triggerCommand = ref('')
 const triggerReason = ref('MANUAL')
 const triggerServiceName = ref('')
+const triggerInstanceId = ref('')
 const triggerTraceId = ref('')
 const triggering = ref(false)
 let timer = null
@@ -191,22 +248,56 @@ const columns = [
   { title: '状态', key: 'state', width: 110 },
   { title: '原因', key: 'reason', width: 90 },
   { title: '命令', key: 'command' },
+  { title: '实例', key: 'instanceId', width: 160 },
+  { title: '目标地址', key: 'targetBaseUrl', width: 200 },
   { title: '耗时', key: 'durationMs', width: 100 },
   { title: 'Trace ID', key: 'traceId', width: 150 },
   { title: '时间', key: 'createdAt', width: 170 },
   { title: '操作', key: 'actions', width: 120, align: 'center' }
 ]
 
+const instanceColumns = [
+  { title: '服务', key: 'serviceName', width: 140 },
+  { title: '实例 ID', key: 'instanceId' },
+  { title: '主机', key: 'host', width: 140 },
+  { title: 'Arthas 地址', key: 'arthasUrl', width: 240 },
+  { title: '操作', key: 'actions', width: 130, align: 'center' }
+]
+
 const fetchList = async () => {
   loading.value = true
   try {
-    const res = await axios.get('/api/diagnose', { params: { limit: 50 } })
+    const params = { limit: 50 }
+    if (traceIdQuery.value.trim()) params.traceId = traceIdQuery.value.trim()
+    const res = await axios.get('/api/diagnose', { params })
     diagnoses.value = res.data.diagnoses || []
   } catch (e) {
     console.error(e)
   } finally {
     loading.value = false
   }
+}
+
+const handleSearch = () => {
+  fetchList()
+}
+
+const fetchInstances = async () => {
+  try {
+    const res = await axios.get('/api/diagnose/instances')
+    instances.value = res.data.instances || []
+  } catch (e) {
+    console.error(e)
+  }
+}
+
+const diagnoseInstance = (record) => {
+  triggerServiceName.value = record.serviceName || ''
+  triggerInstanceId.value = record.instanceId || ''
+  triggerMode.value = 'command'
+  triggerCommand.value = ''
+  triggerReason.value = 'MANUAL'
+  triggerVisible.value = true
 }
 
 const openDetail = async (record) => {
@@ -226,6 +317,7 @@ const openTrigger = () => {
   triggerCommand.value = ''
   triggerReason.value = 'MANUAL'
   triggerServiceName.value = ''
+  triggerInstanceId.value = ''
   triggerTraceId.value = ''
   triggerVisible.value = true
 }
@@ -238,6 +330,7 @@ const doTrigger = async () => {
       body.command = triggerCommand.value
       if (triggerReason.value) body.reason = triggerReason.value
       if (triggerServiceName.value) body.serviceName = triggerServiceName.value
+      if (triggerInstanceId.value) body.instanceId = triggerInstanceId.value
       if (triggerTraceId.value) body.traceId = triggerTraceId.value
     } else {
       body.traceId = triggerTraceId.value
@@ -265,6 +358,7 @@ const rerun = async (record) => {
     if (record.traceId) body.traceId = record.traceId
     if (record.reason) body.reason = record.reason
     if (record.serviceName) body.serviceName = record.serviceName
+    if (record.instanceId) body.instanceId = record.instanceId
     const res = await axios.post('/api/diagnose', body)
     message.success(`已触发，状态: ${res.data.state}`)
     fetchList()
@@ -303,8 +397,12 @@ const detailTitle = computed(() => current.value ? `诊断详情 - ${current.val
 
 onMounted(() => {
   fetchList()
+  fetchInstances()
   timer = setInterval(() => {
-    if (autoRefresh.value > 0) fetchList()
+    if (autoRefresh.value > 0) {
+      fetchList()
+      fetchInstances()
+    }
   }, autoRefresh.value * 1000)
 })
 
@@ -341,6 +439,14 @@ onBeforeUnmount(() => {
 .query-card {
   border: 1px solid #21262d;
   border-radius: 12px;
+}
+
+.instance-card {
+  margin-bottom: 16px;
+}
+
+.good-url {
+  color: #7ee787;
 }
 
 .status-tag {

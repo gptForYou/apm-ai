@@ -40,6 +40,9 @@ public class GRPCReporter implements SpanReporter {
     private LogReportServiceGrpc.LogReportServiceBlockingStub logStub;
     private MetricReportServiceGrpc.MetricReportServiceBlockingStub metricStub;
 
+    /** 该实例自attach的 Arthas Http API 地址（可为空） */
+    private java.util.function.Supplier<String> arthasUrlSupplier;
+
     public GRPCReporter(AgentConfig config) {
         this.config = config;
         // 有界队列，满时丢弃
@@ -105,6 +108,10 @@ public class GRPCReporter implements SpanReporter {
         }
     }
 
+    public void setArthasUrlSupplier(java.util.function.Supplier<String> arthasUrlSupplier) {
+        this.arthasUrlSupplier = arthasUrlSupplier;
+    }
+
     public void shutdown() {
         flush(); // 最后一次 flush
         scheduler.shutdown();
@@ -153,7 +160,14 @@ public class GRPCReporter implements SpanReporter {
                 TraceSegmentReport.Builder reportBuilder = TraceSegmentReport.newBuilder()
                         .setServiceName(config.getServiceName())
                         .setServiceInstance(getInstanceId())
-                        .setTraceId(traceId);
+                        .setTraceId(traceId)
+                        .setHost(getHostAddress());
+                if (arthasUrlSupplier != null) {
+                    String url = arthasUrlSupplier.get();
+                    if (url != null && !url.isEmpty()) {
+                        reportBuilder.setArthasUrl(url);
+                    }
+                }
 
                 for (Span span : spans) {
                     reportBuilder.addSpans(convertSpan(span));
@@ -216,6 +230,14 @@ public class GRPCReporter implements SpanReporter {
             case "MQ": return SpanLayer.MQ;
             case "CACHE": return SpanLayer.CACHE;
             default: return SpanLayer.HTTP;
+        }
+    }
+
+    private String getHostAddress() {
+        try {
+            return java.net.InetAddress.getLocalHost().getHostAddress();
+        } catch (Exception e) {
+            return "";
         }
     }
 

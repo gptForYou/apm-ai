@@ -26,6 +26,18 @@ public class AgentConfig {
     /** 业务包扫描路径（逗号分隔），用于 ServicePlugin 自动扫描 @Service/@Controller */
     private String scanPackages;
 
+    /** 是否在 Agent 内自动 attach Arthas（按需诊断用） */
+    private boolean arthasEnabled;
+
+    /** Arthas Http API 端口 */
+    private int arthasPort;
+
+    /** Arthas 安装目录（含 arthas-boot.jar），为空则从 classpath 资源尝试 */
+    private String arthasHome;
+
+    /** 启用 arthas 的 Java 可执行文件（需含 tools.jar 即 JDK），为空则取 JAVA_HOME，再回退当前 java.home */
+    private String arthasJava;
+
     private AgentConfig() {}
 
     public static AgentConfig load() {
@@ -50,6 +62,10 @@ public class AgentConfig {
         config.ignoreSuffix = get("apm.ignore_suffix", fileProps, ".jpg,.css,.js,.png,.gif,.ico");
         config.pluginsDisabled = get("apm.plugins_disabled", fileProps, "");
         config.scanPackages = get("apm.agent.scan.packages", fileProps, "");
+        config.arthasEnabled = Boolean.parseBoolean(get("apm.agent.arthas.enabled", fileProps, "false"));
+        config.arthasPort = Integer.parseInt(get("apm.agent.arthas.port", fileProps, "8563"));
+        config.arthasHome = get("apm.agent.arthas.home", fileProps, "");
+        config.arthasJava = get("apm.agent.arthas.java", fileProps, "");
 
         return config;
     }
@@ -116,4 +132,8 @@ public class AgentConfig {
     public long getReportIntervalMs() { return reportIntervalMs; }
     public String getIgnoreSuffix() { return ignoreSuffix; }
     public String getScanPackages() { return scanPackages; }
+    public boolean isArthasEnabled() { return arthasEnabled; }
+    public int getArthasPort() { return arthasPort; }
+    public String getArthasHome() { return arthasHome; }
+    public String getArthasJava() { return arthasJava; }
 }

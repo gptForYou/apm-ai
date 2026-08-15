@@ -32,6 +32,11 @@ apm:
     manual-rate-limit-per-minute: 30
     max-results: 200
     poll-window-ms: 30000
+    # 多服务/多机：按服务名路由到各自 Arthas Http API（未命中回退 base-url）
+    # 示例：
+    #   targets:
+    #     demo-app: http://127.0.0.1:8563
+    #     module-mng: http://192.168.1.10:8563
 
 mybatis-plus:
   mapper-locations: classpath*:mapper/*.xml

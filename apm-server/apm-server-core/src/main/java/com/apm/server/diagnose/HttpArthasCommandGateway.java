@@ -37,7 +37,10 @@ public class HttpArthasCommandGateway implements ArthasCommandGateway {
 
     @Override
     public ArthasExecResult exec(String command, long timeoutMs) throws Exception {
-        String baseUrl = properties.getBaseUrl();
+        return exec(command, timeoutMs, properties.getBaseUrl());
+    }
+
+    public ArthasExecResult exec(String command, long timeoutMs, String baseUrl) throws Exception {
         if (baseUrl == null || baseUrl.trim().isEmpty()) {
             throw new IllegalStateException("apm.diagnose.base-url 未配置");
         }
@@ -48,7 +51,7 @@ public class HttpArthasCommandGateway implements ArthasCommandGateway {
         payload.put("execTimeout", String.valueOf(timeoutMs));
 
         String body = objectMapper.writeValueAsString(payload);
-        String url = baseUrl.replaceAll("/+$", "") + "/api";
+        String url = baseUrl.trim().replaceAll("/+$", "") + "/api";
 
         HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
         try {

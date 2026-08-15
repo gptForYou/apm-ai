@@ -39,8 +39,9 @@ public class GrpcServerConfig {
 
     @Bean(initMethod = "start", destroyMethod = "stop")
     public GrpcServerLauncher grpcServerLauncher(SpanEventProducer producer, LogStorage logStorage,
-                                                 JvmMetricStorage jvmMetricStorage) {
-        return new GrpcServerLauncher(producer, logStorage, jvmMetricStorage, grpcPort);
+                                                 JvmMetricStorage jvmMetricStorage,
+                                                 com.apm.server.diagnose.ArthasInstanceRegistry instanceRegistry) {
+        return new GrpcServerLauncher(producer, logStorage, jvmMetricStorage, grpcPort, instanceRegistry);
     }
 
     @Bean
@@ -55,19 +56,22 @@ public class GrpcServerConfig {
         private final SpanEventProducer producer;
         private final LogStorage logStorage;
         private final JvmMetricStorage jvmMetricStorage;
+        private final com.apm.server.diagnose.ArthasInstanceRegistry instanceRegistry;
         private final int port;
         private Server server;
 
         public GrpcServerLauncher(SpanEventProducer producer, LogStorage logStorage,
-                                  JvmMetricStorage jvmMetricStorage, int port) {
+                                  JvmMetricStorage jvmMetricStorage, int port,
+                                  com.apm.server.diagnose.ArthasInstanceRegistry instanceRegistry) {
             this.producer = producer;
             this.logStorage = logStorage;
             this.jvmMetricStorage = jvmMetricStorage;
             this.port = port;
+            this.instanceRegistry = instanceRegistry;
         }
 
         public void start() throws IOException {
-            TraceReceiverService traceService = new TraceReceiverService(producer);
+            TraceReceiverService traceService = new TraceReceiverService(producer, instanceRegistry);
             LogReceiverService logService = new LogReceiverService(logStorage);
             MetricReceiverService metricService = new MetricReceiverService(jvmMetricStorage);
             server = ServerBuilder.forPort(port)

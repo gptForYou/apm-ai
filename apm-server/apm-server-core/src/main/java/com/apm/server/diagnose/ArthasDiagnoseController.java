@@ -38,7 +38,7 @@ public class ArthasDiagnoseController {
 
         if (hasCommand) {
             result = diagnoseService.run(request.getCommand(), request.getServiceName(),
-                    request.getTraceId(), request.getReason(),
+                    request.getInstanceId(), request.getTraceId(), request.getReason(),
                     request.getTargetClass(), request.getTargetMethod());
         } else {
             String reason = request.getReason() == null ? ArthasDiagnoseService.REASON_SLOW : request.getReason();
@@ -57,11 +57,21 @@ public class ArthasDiagnoseController {
     }
 
     @GetMapping
-    public ResponseEntity<Map<String, Object>> list(@RequestParam(defaultValue = "50") int limit) {
-        List<DiagnoseResult> results = diagnoseService.list(limit);
+    public ResponseEntity<Map<String, Object>> list(@RequestParam(defaultValue = "50") int limit,
+                                                    @RequestParam(required = false) String traceId) {
+        List<DiagnoseResult> results = diagnoseService.list(limit, traceId);
         Map<String, Object> resp = new HashMap<>();
-        resp.put("total", diagnoseService.count());
+        resp.put("total", results.size());
         resp.put("diagnoses", results);
+        return ResponseEntity.ok(resp);
+    }
+
+    @GetMapping("/instances")
+    public ResponseEntity<Map<String, Object>> instances() {
+        List<ArthasInstanceRegistry.InstanceInfo> instances = diagnoseService.listInstances();
+        Map<String, Object> resp = new HashMap<>();
+        resp.put("total", instances.size());
+        resp.put("instances", instances);
         return ResponseEntity.ok(resp);
     }
 
