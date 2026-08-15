@@ -52,7 +52,9 @@ $RECYCLE.BIN/
 .log/
 logs/
 beetlsql-debug.log
+apm-logs.sql
 apm-server/apm-logs.sql
+demo-app/apm-logs.sql
 log.png
 trace.png
 拓扑图.png
