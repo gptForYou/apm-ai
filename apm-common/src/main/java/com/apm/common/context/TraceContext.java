@@ -16,6 +16,7 @@ public class TraceContext {
 
     private static final ThreadLocal<Deque<Span>> SPAN_STACK = ThreadLocal.withInitial(ArrayDeque::new);
     private static final ThreadLocal<String> TRACE_ID = new ThreadLocal<>();
+    private static final ThreadLocal<String> REMOTE_PARENT_ID = new ThreadLocal<>();
     private static volatile SpanReporter reporter;
 
     /**
@@ -25,9 +26,27 @@ public class TraceContext {
         reporter = r;
     }
 
+    /**
+     * 设置远端父 SpanId（跨进程透传时由上游服务传递）。
+     * 在创建 Entry Span 前调用，Entry Span 的父 SpanId 将指向上游服务的 Exit Span。
+     */
+    public static void setRemoteParentSpanId(String parentSpanId) {
+        if (parentSpanId != null && !parentSpanId.isEmpty()) {
+            REMOTE_PARENT_ID.set(parentSpanId);
+        } else {
+            REMOTE_PARENT_ID.remove();
+        }
+    }
+
     public static Span createEntrySpan(String operationName, String spanLayer) {
         String traceId = getOrCreateTraceId();
         String parentSpanId = peekSpanId();
+        // 跨进程透传：优先使用上游服务的父 SpanId
+        String remoteParent = REMOTE_PARENT_ID.get();
+        if (remoteParent != null && !remoteParent.isEmpty()) {
+            parentSpanId = remoteParent;
+            REMOTE_PARENT_ID.remove();
+        }
         Span span = new Span(traceId, parentSpanId, operationName, ApmConstants.SPAN_TYPE_ENTRY, spanLayer);
         pushSpan(span);
         return span;

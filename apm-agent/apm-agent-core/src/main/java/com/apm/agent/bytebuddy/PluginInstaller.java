@@ -40,15 +40,29 @@ public class PluginInstaller {
         // 即使异步注册 transformer，默认策略也能覆盖后续加载的类。
         AgentBuilder agentBuilder = new AgentBuilder.Default()
                 .ignore(net.bytebuddy.matcher.ElementMatchers.nameStartsWith("com.apm.agent."))
-                .ignore(net.bytebuddy.matcher.ElementMatchers.nameStartsWith("java."))
+                .ignore(net.bytebuddy.matcher.ElementMatchers.nameStartsWith("java.")
+                        .and(net.bytebuddy.matcher.ElementMatchers.not(
+                                net.bytebuddy.matcher.ElementMatchers.nameStartsWith("java.net.HttpURLConnection")))
+                        .and(net.bytebuddy.matcher.ElementMatchers.not(
+                                net.bytebuddy.matcher.ElementMatchers.nameStartsWith("java.net.URLConnection"))))
                 .ignore(net.bytebuddy.matcher.ElementMatchers.nameStartsWith("jdk."))
                 .ignore(net.bytebuddy.matcher.ElementMatchers.nameStartsWith("javax."))
                 // org.apache.* 默认忽略，但必须放开 log4j2 采集插件要织入的 LoggerConfig
-                //（org.apache.logging.log4j.core.config.LoggerConfig），否则日志采集永远不触发
+                //（org.apache.logging.log4j.core.config.LoggerConfig），否则日志采集永远不触发；
+                // 同时放开 httpclient 插件要织入的 org.apache.http.impl.client.*
                 .ignore(net.bytebuddy.matcher.ElementMatchers.nameStartsWith("org.apache.")
                         .and(net.bytebuddy.matcher.ElementMatchers.not(
-                                net.bytebuddy.matcher.ElementMatchers.nameStartsWith("org.apache.logging.log4j"))))
-                .ignore(net.bytebuddy.matcher.ElementMatchers.nameStartsWith("sun."))
+                                net.bytebuddy.matcher.ElementMatchers.nameStartsWith("org.apache.logging.log4j")))
+                        .and(net.bytebuddy.matcher.ElementMatchers.not(
+                                net.bytebuddy.matcher.ElementMatchers.nameStartsWith("org.apache.http."))))
+                // sun.* 默认忽略，但必须放开 JDK HttpURLConnection 实现
+                //（sun.net.www.protocol.http.HttpURLConnection / https），否则 httpclient 插件的
+                // HttpUrlConnectionAdvice 永远不触发
+                .ignore(net.bytebuddy.matcher.ElementMatchers.nameStartsWith("sun.")
+                        .and(net.bytebuddy.matcher.ElementMatchers.not(
+                                net.bytebuddy.matcher.ElementMatchers.nameStartsWith("sun.net.www.protocol.http.")))
+                        .and(net.bytebuddy.matcher.ElementMatchers.not(
+                                net.bytebuddy.matcher.ElementMatchers.nameStartsWith("sun.net.www.protocol.https."))))
                 .ignore(net.bytebuddy.matcher.ElementMatchers.nameStartsWith("com.sun."))
                 .ignore(net.bytebuddy.matcher.ElementMatchers.nameStartsWith("com.google."))
                 .ignore(net.bytebuddy.matcher.ElementMatchers.nameStartsWith("com.ibm."))

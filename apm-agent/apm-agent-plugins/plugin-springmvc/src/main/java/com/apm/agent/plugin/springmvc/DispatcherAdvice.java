@@ -20,6 +20,8 @@ public class DispatcherAdvice {
 
     private static final String LAYER_HTTP = "HTTP";
     private static final String HEADER_TRACE_ID = "X-APM-TraceId";
+    private static final String HEADER_SPAN_ID = "X-APM-SpanId";
+    private static final String HEADER_SERVICE = "X-APM-Service";
     private static final String MDC_KEY = "traceId";
 
     private static final String TC_CLASS = "com.apm.shaded.common.context.TraceContext";
@@ -28,6 +30,7 @@ public class DispatcherAdvice {
     private static final String TC_STOP = "stopSpan";
     private static final String TC_GET_TRACE_ID = "getTraceId";
     private static final String TC_SET_TRACE_ID = "setTraceId";
+    private static final String TC_SET_REMOTE_PARENT = "setRemoteParentSpanId";
     private static final String TAG = "tag";
 
     @Advice.OnMethodEnter(suppress = Throwable.class)
@@ -41,12 +44,21 @@ public class DispatcherAdvice {
             StringBuffer urlBuf = (StringBuffer) req.getMethod("getRequestURL").invoke(request);
             String query = (String) req.getMethod("getQueryString").invoke(request);
 
-            // 跨进程透传：先应用上游 traceId，再创建 entry span，保证 span 与 TRACE_ID 一致
+            Class<?> tcClass = Class.forName(TC_CLASS, false, ClassLoader.getSystemClassLoader());
+
+            // 跨进程透传：读取上游服务注入的 traceId / spanId / service
             String headerTraceId = (String) req.getMethod("getHeader", String.class)
                     .invoke(request, HEADER_TRACE_ID);
-            Class<?> tcClass = Class.forName(TC_CLASS, false, ClassLoader.getSystemClassLoader());
+            String headerSpanId = (String) req.getMethod("getHeader", String.class)
+                    .invoke(request, HEADER_SPAN_ID);
+            String headerService = (String) req.getMethod("getHeader", String.class)
+                    .invoke(request, HEADER_SERVICE);
+
             if (headerTraceId != null && !headerTraceId.isEmpty() && TraceIdUtil.isUuidHex(headerTraceId)) {
                 tcClass.getMethod(TC_SET_TRACE_ID, String.class).invoke(null, headerTraceId);
+            }
+            if (headerSpanId != null && !headerSpanId.isEmpty()) {
+                tcClass.getMethod(TC_SET_REMOTE_PARENT, String.class).invoke(null, headerSpanId);
             }
 
             Object span = tcClass.getMethod(TC_CREATE_ENTRY, String.class, String.class)
@@ -58,6 +70,10 @@ public class DispatcherAdvice {
                         .invoke(span, "http.url", urlBuf != null ? urlBuf.toString() : "");
                 span.getClass().getMethod(TAG, String.class, String.class)
                         .invoke(span, "http.query", query != null ? query : "");
+                if (headerService != null && !headerService.isEmpty()) {
+                    span.getClass().getMethod(TAG, String.class, String.class)
+                            .invoke(span, "parent.service", headerService);
+                }
             }
 
             // 自动注入 MDC，使 log4j2.xml 的 %X{traceId} 能输出链路 traceId。

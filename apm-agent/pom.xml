@@ -25,6 +25,7 @@
         <module>apm-agent-plugins/plugin-log4j2</module>
         <module>apm-agent-plugins/plugin-redis</module>
         <module>apm-agent-plugins/plugin-jvm-metrics</module>
+        <module>apm-agent-plugins/plugin-httpclient</module>
         <module>apm-agent-all</module>
     </modules>
 </project>

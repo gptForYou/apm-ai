@@ -65,6 +65,11 @@
             <artifactId>plugin-jvm-metrics</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <dependency>
+            <groupId>com.apm</groupId>
+            <artifactId>plugin-httpclient</artifactId>
+            <version>${project.version}</version>
+        </dependency>
         <!-- Agent 自带 SLF4J 绑定，避免被目标 JVM 的日志体系覆盖 -->
         <dependency>
             <groupId>ch.qos.logback</groupId>
