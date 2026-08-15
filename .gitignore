@@ -78,6 +78,9 @@ agent-work/
 # demo-app 本地配置（含数据库口令）
 demo-app/src/main/resources/application.yml
 
+# Arthas 本地工具产物（boot jar / 完整包 / attach 日志）
+arthas-tools/
+
 # 本地 AI 工具配置
 .claude/
 .qwen/

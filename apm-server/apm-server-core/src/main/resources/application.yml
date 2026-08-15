@@ -21,6 +21,17 @@ apm:
     grpc-port: 5299
   storage:
     type: h2   # 可选：h2 | mysql
+  diagnose:
+    enabled: true
+    base-url: http://127.0.0.1:8563
+    exec-timeout-ms: 20000
+    auto-enabled: true
+    slow-threshold-ms: 2000
+    error-auto-diagnose: true
+    auto-rate-limit-per-minute: 6
+    manual-rate-limit-per-minute: 30
+    max-results: 200
+    poll-window-ms: 30000
 
 mybatis-plus:
   mapper-locations: classpath*:mapper/*.xml

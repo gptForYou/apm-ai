@@ -43,6 +43,10 @@
               <i class="fas fa-heartbeat menu-icon"></i>
               <span>JVM 监控</span>
             </a-menu-item>
+            <a-menu-item key="diagnose">
+              <i class="fas fa-bolt menu-icon"></i>
+              <span>Arthas 诊断</span>
+            </a-menu-item>
           </a-menu>
         </a-layout-sider>
         <a-layout-content class="app-content">
@@ -109,6 +113,7 @@ const selectedKeys = computed(() => {
   if (route.name === 'Topology') return ['topology']
   if (route.name === 'Database') return ['database']
   if (route.name === 'JvmMetrics') return ['jvm']
+  if (route.name === 'Diagnose') return ['diagnose']
   return ['traces']
 })
 
@@ -121,6 +126,8 @@ const onMenuClick = ({ key }) => {
     router.push('/database')
   } else if (key === 'jvm') {
     router.push('/jvm')
+  } else if (key === 'diagnose') {
+    router.push('/diagnose')
   } else {
     router.push('/')
   }

@@ -101,6 +101,7 @@ apm-parent/                          ← 父 POM（依赖 BOM + 插件管理）
 │   │       ├── log/                 ← 日志模板提取（Drain）/ 关联
 │   │       ├── alert/               ← 规则引擎 + 通道（Webhook/钉钉/邮件）
 │   │       ├── ai/                  ← AI Engine（归因/根因/对话查询）
+│   │       ├── diagnose/            ← Arthas 在线诊断（命令网关/调度/结果）
 │   │       ├── query/               ← REST Query API
 │   │       └── config/              ← Spring Boot 配置
 │   │
@@ -114,7 +115,7 @@ apm-parent/                          ← 父 POM（依赖 BOM + 插件管理）
 │   └── apm-server-ui/               ← 前端（构建产物打入 Server jar）
 │       ├── package.json             ← Vue 3 + Vite + Ant Design Vue
 │       └── src/
-│           ├── views/               ← Trace列表 / 瀑布图 / 拓扑 / 指标 / 日志 / AI
+│           ├── views/               ← Trace列表 / 瀑布图 / 拓扑 / 指标 / 日志 / AI / 诊断
 │           ├── components/          ← 通用组件
 │           ├── api/                 ← 后端接口封装
 │           └── router/              ← 路由
@@ -300,9 +301,155 @@ OAP 端：标准 Spring Boot `application.yml`，涵盖 receiver 端口、storag
 6. Query API：`GET /api/traces` + `GET /api/traces/{traceId}`
 7. UI：Trace 列表页 + 瀑布图详情页（Vue 3 + Ant Design Vue）
 
+### 2.15 已落地模块与当前进度
+
+> 本规划为迭代推进，以下模块已实现并通过实测，其余按 Phase 继续推进。
+
+- **采集与展示（Phase 1~3 主体）✅**：Agent 埋点 + gRPC 上报 + H2 存储 + UI（Trace 列表/瀑布图、拓扑、JVM 指标、日志查询、数据库）。All-in-One 单 jar 启动，另支持 MySQL 存储。
+- **Arthas 在线深度诊断（见第三节）✅**：慢/错链路自动触发 `trace` / `stack` 诊断，Server 驱动 + UI「Arthas 诊断」页展示，形成「监测发现问题 → 在线定位根因」闭环。
+- **待推进**：告警引擎（Phase 5）、AI 智能分析（Phase 4）、MCP/AI 联动诊断（3.10）。
+
 ---
 
-## 三、参考来源
+## 三、Arthas 在线深度诊断（已落地）
+
+> 目标：把 [Arthas](https://github.com/alibaba/arthas) 整合进本 APM 监测体系，用于诊断耗时代码块 / 线上异常。
+> 方式：APM Server 识别慢 Trace 或异常 Trace 后，**自动/手动触发 Arthas 诊断命令**（`trace` / `watch` / `line` / `stack` / `thread`），结构化回传并在 UI 展示，形成「监测发现问题 → 在线定位根因」闭环。
+> **状态：P0~P4 已完成并通过实测；P5（MCP/AI 联动）预留。**
+
+### 3.1 背景与现状
+
+本项目已具备：
+
+- `apm-agent`：ByteBuddy 无侵入埋点，上报 ENTRY/EXIT/LOCAL Span、日志、JVM 指标（gRPC :5299）。
+- `apm-server`：Spring Boot 聚合/存储 Trace，REST API :52599，内置 Web UI。
+- `demo-app`：示例 Spring Boot 应用（JDK 8 / SB 2.7.18），含慢/异常可复现接口（`/api/chain/slow|error|call`、`/api/db/*`、`/api/redis/*`、`/api/crud/*`、`/api/orders/*` 等）。
+
+现有能力只能看到「某方法/接口慢、某 Span 抛异常」，但无法回答：
+- 方法**内部哪一行**耗时高？（`line` 命令）
+- 方法入参/局部变量/返回值的现场？（`watch` / `trace` 命令）
+- 异常的真实调用栈与当前线程状态？（`stack` / `thread` 命令）
+
+Arthas 恰好补齐这一层「在线深度诊断」。
+
+### 3.2 集成形态与调研结论（2026-08 实测）
+
+| 项 | 结论 |
+| --- | --- |
+| 版本 | **arthas 4.3.4**（`arthas-tools/arthas-boot.jar`，`--use-version 4.3.4` 本地化） |
+| 集成形态 | arthas-boot 动态 attach 到 demo-app（HTTP API :8563 / telnet :3658），与内嵌 ByteBuddy agent 可共存 |
+| 自动化入口 | **Http API**：`POST http://127.0.0.1:8563/api`，`{"action":"exec","command":"...","execTimeout":...}`，返回结构化 JSON —— 服务端驱动命令的统一入口 |
+| 远程/多机 | Arthas Tunnel Server/Client（WebSocket 7777 + Web 8080），统一管理多个 Agent（预留） |
+| AI 联动 | Arthas MCP Server（可对接本规划 Phase 4「AI 日志分析」模块，预留） |
+
+### 3.3 总体架构
+
+```
+┌─ 业务应用（demo-app, JDK8）───────────────────────────────────────┐
+│  apm-agent（ByteBuddy 埋点，gRPC 上报）                            │
+│  + Arthas 4.3.4（attach 注入，HTTP API :8563，telnet :3658）       │
+└──────┬─────────────── ▲                                            │
+       │ gRPC 5299      │ POST /api  (exec trace/stack/...)          │
+       ▼                │                                            │
+┌─ apm-server（SB，:52599）──────────────────────────────────────────┐
+│  Trace 聚合/存储      Diagnose 模块（已实现）                       │
+│  ├─ AutoDiagnoseScheduler（周期扫描慢/错 Trace，自动触发）          │
+│  ├─ ArthasCommandGateway / HttpArthasCommandGateway（POST :8563）  │
+│  ├─ ArthasDiagnoseService（命令构建/执行/限流/结果存储）            │
+│  └─ ArthasDiagnoseController（POST/GET /api/diagnose）             │
+│  Web UI「Arthas 诊断」页（列表/详情/手动触发/重跑/自动刷新）        │
+└─────────────────────────────────────────────────────────────────────┘
+```
+
+- **生产多机**：为每台宿主部署 tunnel-server（或开放 agent HTTP :8563 内网可达），Server 侧把 `serviceInstance → http://<host>:8563` 登记即可横向扩展（方案预留接口，本地演示用 localhost）。
+
+### 3.4 已实现功能（P0~P4）
+
+**P0 环境准备 ✅**：`arthas-boot.jar`(4.3.4) 本地化于 `arthas-tools/`，attach demo-app 成功，telnet :3658 + HTTP API :8563 可用。
+
+**P1 人工验证 ✅**：`trace com.apm.demo.controller.ChainController slow -n 5` 手动捕获 2.9s 慢方法分布（`ChainController.slow → SlowService.run(line 74)`）；`stack` 捕获异常现场。
+
+**P2 服务端诊断模块 ✅** `com.apm.server.diagnose`（9 个类）：
+
+| 类 | 职责 |
+| --- | --- |
+| `ArthasCommandGateway` / `HttpArthasCommandGateway` | 命令执行抽象 + POST :8563/api 实现 |
+| `DiagnoseRequest` / `DiagnoseResult` / `ArthasExecResult` | 请求 / 结果 / Arthas 响应模型 |
+| `ArthasDiagnoseService` | 命令构建、同步执行、限流、结果内存注册表（max-results 200）；超时中断时保留已捕获命中 |
+| `ArthasDiagnoseController` | REST：`POST /api/diagnose`、`GET /api/diagnose?limit=`、`GET /api/diagnose/{id}` |
+| `ArthasDiagnoseProperties` | 配置绑定 `apm.diagnose.*` |
+| `AutoDiagnoseScheduler` | 自动扫描 + 触发（见 P3） |
+
+**P3 自动触发诊断 ✅** `AutoDiagnoseScheduler`：
+- 扫描：每 10s 扫描最近 `poll-window-ms`(30s) 窗口；异常 Trace（`error=true`）与慢 Trace（duration ≥ `slow-threshold-ms` 2000）自动触发
+- 规则：慢 Trace 取最慢 LOCAL Span（operationName=`类.方法`）→ 自动 `trace <类> <方法> -n 5`；异常 Span → 自动 `stack <类> <方法> -n 3`
+- 去重/限流：同一 traceId 只诊断一次；`auto-rate-limit-per-minute`(6) 全局限流
+- 诊断执行线程池（2 线程）与扫描线程分离，避免慢命令阻塞扫描
+- 结果关联 traceId，UI 可反查
+
+**P4 UI 展示 ✅**：
+- 新增「Arthas 诊断」页（路由 `/diagnose`）：记录列表（状态/原因/命令/耗时/TraceID/时间）、详情抽屉（**摘要** + **原始输出** rawJson，可复制）、手动触发表单（**直接命令** 或 **按 Trace 自动定位**）、单条「重跑」、10s/30s 自动刷新。
+- Trace 详情页可经 TraceID 反查诊断记录。
+
+### 3.5 配置项（application.yml）
+
+```yaml
+apm:
+  diagnose:
+    enabled: true
+    base-url: http://127.0.0.1:8563   # Arthas Http API（agent 侧）
+    exec-timeout-ms: 20000            # 单命令执行超时兜底
+    auto-enabled: true
+    slow-threshold-ms: 2000           # 慢 Trace 阈值
+    error-auto-diagnose: true
+    auto-rate-limit-per-minute: 6     # 自动触发全局限流
+    manual-rate-limit-per-minute: 30  # 手动触发全局限流
+    max-results: 200
+    poll-window-ms: 30000             # 扫描最近时间窗
+```
+
+### 3.6 自动化命令模板
+
+| 场景 | 命令 |
+| --- | --- |
+| 慢方法整体 | `trace com.apm.demo.controller.ChainController slow -n 5` |
+| 方法内部行级 | `line --class com.apm.demo.controller.ChainController --method slow --line 74 -n 3` |
+| 异常现场 | `stack com.apm.demo.controller.ChainController errorCall -n 3` |
+| 入参/返回/异常 | `watch com.apm.demo.controller.ChainController errorCall '{params, returnObj, throwExp}' -n 5 -x 2` |
+| 线程热点 | `thread -n 3` |
+| 收尾还原 | `reset`（还原被增强的类） |
+
+> 连续输出类命令（trace/watch/line/stack）必须带 `-n` 并设置 `execTimeout`，避免挂起；服务端统一兜底。
+
+### 3.7 实测验证记录
+
+- **自动诊断闭环**：制造 `/api/chain/slow?millis=2500` 慢请求 → server 自动生成 `trace ChainController slow -n 5` → 捕获 `ChainController.slow 2903ms → SlowService.run 2903ms (line 74)` → 状态 `SUCCEEDED`。
+- **异常诊断**：`/api/chain/error`、`/api/orders/{id}/fault` → 自动 `stack` 捕获异常堆栈（如 `faultOrder`：8 帧预览 + 共 51 帧）。
+- **结构化结果**：诊断记录均关联 traceId，`GET /api/diagnose/{id}` 返回 `summary` 与 `rawJson`。
+- **边界**：诊断窗口内无新命中的链路判为 `TIMEOUT`（正常）；并发 `trace` 偶发 `Exec command failed:null`（Arthas 会话冲突，2 线程池缓解）。
+
+### 3.8 已知事项与构建注意
+
+- 存储为**内存 H2：服务重启会清空 Trace 与诊断记录**；切换 MySQL 见 `apm-server-core/application.yml` 注释。
+- **all-in-one fat jar 构建**：先停服务（jar 被运行进程锁定）→ `mvn -pl apm-all-in-one -am clean package -DskipTests` → 再启动。直接 `mvn package` 可能因 maven-jar-plugin 增量跳过 + spring-boot repackage 复用旧包导致代码/UI 未更新。
+- `/diagnose` 等 SPA 深链刷新返回 404（history 路由无 fallback，与 `/topology`、`/logs` 一致）；从 `http://localhost:52599/` 进入后由前端路由跳转。
+- 终端打印中文乱码仅为捕获编码问题，接口返回为 UTF-8，UI 渲染正常。
+
+### 3.9 安全与性能约束
+
+- **权限**：诊断接口仅限内网/受控网络；建议加简单鉴权（后续）。
+- **性能**：一次诊断只允许少量命中（`-n 3~5`）、短超时（20s）、全局限流，诊断完可 `reset` 还原字节码。
+- **冲突**：与 ByteBuddy/SkyWalking 等字节码增强工具共存时注意 `options unsafe` 与类重定义顺序；如遇 `ClassFormatError` 需关闭冲突方增强或错峰。
+- **端口**：agent 默认 telnet :3658 / http :8563，需内网可达或经 tunnel。
+
+### 3.10 后续规划（P5，预留）
+
+- 对接 **Arthas MCP Server**，与本规划 Phase 4「AI 日志分析」合并：由 LLM 自动发起诊断并总结根因。
+- 多机 tunnel-server 横向扩展、诊断接口鉴权、诊断结果持久化（MySQL）。
+
+---
+
+## 四、参考来源
 
 - [LogAI GitHub](https://github.com/ranjan-mohanty/logai)
 - [Apache SkyWalking](https://skywalking.apache.org/)

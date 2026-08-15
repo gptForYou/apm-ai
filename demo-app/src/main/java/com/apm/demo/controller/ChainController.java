@@ -1,5 +1,6 @@
 package com.apm.demo.controller;
 
+import com.apm.demo.service.SlowService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -23,6 +24,12 @@ public class ChainController {
     private static final Logger log = LoggerFactory.getLogger(ChainController.class);
 
     private final RestTemplate restTemplate = new RestTemplate();
+
+    private final SlowService slowService;
+
+    public ChainController(SlowService slowService) {
+        this.slowService = slowService;
+    }
 
     /** 调用自身其它接口，形成 A -> B 的 HTTP 调用链 */
     @GetMapping("/call")
@@ -55,6 +62,16 @@ public class ChainController {
             log.warn("[Chain] 调用失败（预期）: {}", e.getMessage());
             result.put("error", e.getClass().getSimpleName());
         }
+        result.put("called", true);
+        return result;
+    }
+
+    /** 模拟慢方法：sleep 指定毫秒数，用于触发自动诊断（慢 Trace） */
+    @GetMapping("/slow")
+    public Map<String, Object> slow(@RequestParam(defaultValue = "3000") int millis) {
+        log.info("[Chain] 模拟慢方法: {}ms", millis);
+        Map<String, Object> result = new HashMap<>();
+        result.put("slow", slowService.run(millis));
         result.put("called", true);
         return result;
     }
