@@ -30,6 +30,9 @@ public class ArthasDiagnoseProperties {
     /** 慢 Trace 判定阈值（毫秒） */
     private long slowThresholdMs = 2000;
 
+    /** 慢方法独立诊断阈值（毫秒）：链路中超过该值的方法单独列出，trace 命令只捕获超过该值的调用 */
+    private long slowMethodThresholdMs = 200;
+
     /** 异常 Trace 自动诊断开关 */
     private boolean errorAutoDiagnose = true;
 
@@ -93,6 +96,14 @@ public class ArthasDiagnoseProperties {
 
     public void setSlowThresholdMs(long slowThresholdMs) {
         this.slowThresholdMs = slowThresholdMs;
+    }
+
+    public long getSlowMethodThresholdMs() {
+        return slowMethodThresholdMs;
+    }
+
+    public void setSlowMethodThresholdMs(long slowMethodThresholdMs) {
+        this.slowMethodThresholdMs = slowMethodThresholdMs;
     }
 
     public boolean isErrorAutoDiagnose() {

@@ -92,10 +92,37 @@ public class ArthasStarter {
                 logger.info("[APM-Arthas] Arthas Http API 就绪: {}", httpUrl);
             } else {
                 logger.warn("[APM-Arthas] Arthas Http API {} 未就绪（可能 attach 失败或端口冲突）。日志: {}", url, outLog.getAbsolutePath());
+                retryReady(url);
             }
         } catch (Throwable e) {
             logger.warn("[APM-Arthas] 自attach 异常: {}", e.toString());
         }
+    }
+
+    /**
+     * 后台补偿探测：attach 较慢（如 JDK17 attach JDK8）时 arthas 服务起得晚，
+     * 初次就绪窗口过后继续探测，成功后上报 Http API 地址。
+     */
+    private void retryReady(String url) {
+        Thread t = new Thread(() -> {
+            for (int i = 0; i < 10 && httpUrl == null; i++) {
+                try {
+                    TimeUnit.SECONDS.sleep(10);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                if (waitHttpReady(url, 2000)) {
+                    httpUrl = url;
+                    logger.info("[APM-Arthas] Arthas Http API 就绪(补偿探测): {}", httpUrl);
+                    return;
+                }
+            }
+            if (httpUrl == null) {
+                logger.warn("[APM-Arthas] Arthas Http API {} 补偿探测仍失败，可能未自attach 成功", url);
+            }
+        }, "apm-arthas-ready");
+        t.setDaemon(true);
+        t.start();
     }
 
     private File locateBootJar() {

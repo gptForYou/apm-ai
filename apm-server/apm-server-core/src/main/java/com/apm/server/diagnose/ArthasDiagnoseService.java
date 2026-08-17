@@ -9,7 +9,6 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
@@ -147,23 +146,29 @@ public class ArthasDiagnoseService {
     public DiagnoseResult runForTrace(String traceId, String reason) {
         TraceDTO trace = traceStorage.getTrace(traceId);
         if (trace == null) {
-            return failed("未找到 traceId=" + traceId);
+            return storeFailed("未找到 traceId=" + traceId, traceId, reason, null, null);
         }
 
-        SpanDTO target = REASON_ERROR.equals(reason)
-                ? pickErrorSpan(trace.getSpans())
-                : pickSlowestLocalSpan(trace.getSpans());
-        if (target == null) {
-            return failed("该链路无可用 LOCAL span 目标（无法定位类.方法）");
+        String[] clazzMethod = pickTargetClassNameMethod(trace.getSpans(), REASON_ERROR.equals(reason));
+        if (clazzMethod == null) {
+            return storeFailed("该链路无可用「类.方法」目标 span（无法定位 stack/trace）",
+                    traceId, reason, trace.getServiceName(), trace.getServiceInstance());
         }
 
-        String[] clazzMethod = splitClassMethod(target.getOperationName());
-        String command = REASON_ERROR.equals(reason)
-                ? buildErrorCommand(clazzMethod[0], clazzMethod[1])
-                : buildSlowCommand(clazzMethod[0], clazzMethod[1]);
+        boolean slow = REASON_SLOW.equals(reason);
+        String command = slow
+                ? buildSlowCommand(clazzMethod[0], clazzMethod[1])
+                : buildErrorCommand(clazzMethod[0], clazzMethod[1]);
 
-        return run(command, trace.getServiceName(), trace.getServiceInstance(), traceId, reason,
+        DiagnoseResult result = run(command, trace.getServiceName(), trace.getServiceInstance(), traceId, reason,
                 clazzMethod[0], clazzMethod[1]);
+        if (slow) {
+            String slowList = buildSlowMethodList(trace.getSpans());
+            if (slowList != null && !slowList.isEmpty()) {
+                result.setSummary(slowList + "\n\n" + result.getSummary());
+            }
+        }
+        return result;
     }
 
     public List<DiagnoseResult> list(int limit, String traceId) {
@@ -228,7 +233,8 @@ public class ArthasDiagnoseService {
     // ------------------------------------------------------------------
 
     String buildSlowCommand(String clazz, String method) {
-        return String.format("trace %s %s -n 5", clazz, method);
+        long thresholdUs = Math.max(1, properties.getSlowMethodThresholdMs()) * 1000L;
+        return String.format("trace %s %s -n 5 '#cost>%d'", clazz, method, thresholdUs);
     }
 
     String buildErrorCommand(String clazz, String method) {
@@ -236,38 +242,74 @@ public class ArthasDiagnoseService {
     }
 
     /**
-     * 选取最慢的 LOCAL span（operationName = 类.方法，可直接作为 trace 目标）
+     * 选取最近/最慢的可定位 span：优先 LOCAL（类.方法），其次任意类型带「类.方法」的 span。
+     * ERROR 场景仅接受错误 span；SLOW 场景取跨度最大者，保证 stack/trace 命令可用。
      */
-    SpanDTO pickSlowestLocalSpan(List<SpanDTO> spans) {
+    private String[] pickTargetClassNameMethod(List<SpanDTO> spans, boolean error) {
         if (spans == null || spans.isEmpty()) return null;
-        return spans.stream()
-                .filter(s -> "LOCAL".equalsIgnoreCase(s.getSpanType()))
-                .filter(s -> s.getOperationName() != null && s.getOperationName().contains("."))
-                .max(Comparator.comparingLong(this::spanDuration))
-                .orElse(null);
-    }
-
-    /**
-     * 选取错误诊断目标 span：
-     * 优先带错误信息且为 LOCAL 的 span（operationName=类.方法，可直接作为 stack/trace 目标）；
-     * 否则回退到最慢 LOCAL span，保证 stack 命令有可用类.方法。
-     */
-    SpanDTO pickErrorSpan(List<SpanDTO> spans) {
-        if (spans == null || spans.isEmpty()) return null;
-        SpanDTO localError = spans.stream()
-                .filter(s -> s.isError() || s.getErrorKind() != null)
-                .filter(s -> "LOCAL".equalsIgnoreCase(s.getSpanType()))
-                .filter(s -> s.getOperationName() != null && s.getOperationName().contains("."))
-                .findFirst()
-                .orElse(null);
-        if (localError != null) {
-            return localError;
+        SpanDTO local = null;
+        SpanDTO any = null;
+        long localDur = -1;
+        long anyDur = -1;
+        for (SpanDTO s : spans) {
+            String op = s.getOperationName();
+            if (op == null || op.indexOf('.') <= 0) {
+                continue;
+            }
+            boolean errFlag = s.isError() || s.getErrorKind() != null;
+            if (error && !errFlag) {
+                continue;
+            }
+            long dur = Math.max(0, s.getEndTime() - s.getStartTime());
+            if (("LOCAL".equalsIgnoreCase(s.getSpanType()) && local == null)
+                    || ("LOCAL".equalsIgnoreCase(s.getSpanType()) && dur > localDur)) {
+                local = s;
+                localDur = dur;
+            }
+            if (any == null || dur > anyDur) {
+                any = s;
+                anyDur = dur;
+            }
         }
-        return pickSlowestLocalSpan(spans);
+        SpanDTO target = local != null ? local : any;
+        if (target == null) {
+            return null;
+        }
+        return splitClassMethod(target.getOperationName());
     }
 
     private long spanDuration(SpanDTO s) {
         return Math.max(0, s.getEndTime() - s.getStartTime());
+    }
+
+    /**
+     * 从已上报的链路 span 中即时列出耗时超过 slow-method-threshold-ms 的方法（无需等待 arthas）。
+     */
+    private String buildSlowMethodList(List<SpanDTO> spans) {
+        if (spans == null || spans.isEmpty()) {
+            return null;
+        }
+        List<SpanDTO> slow = new ArrayList<>();
+        for (SpanDTO s : spans) {
+            if (s.getOperationName() == null || s.getOperationName().trim().isEmpty()) {
+                continue;
+            }
+            if (spanDuration(s) >= properties.getSlowMethodThresholdMs()) {
+                slow.add(s);
+            }
+        }
+        if (slow.isEmpty()) {
+            return null;
+        }
+        slow.sort((a, b) -> Long.compare(spanDuration(b), spanDuration(a)));
+        StringBuilder sb = new StringBuilder("[slow] 链路中耗时>=")
+                .append(properties.getSlowMethodThresholdMs()).append("ms 的方法:");
+        for (SpanDTO s : slow) {
+            sb.append('\n').append("  ")
+              .append(s.getSpanType() == null ? "SPAN" : s.getSpanType()).append(' ')
+              .append(s.getOperationName()).append(": ").append(spanDuration(s)).append(" ms");
+        }
+        return sb.toString();
     }
 
     private String[] splitClassMethod(String operationName) {
@@ -319,6 +361,26 @@ public class ArthasDiagnoseService {
                 .summary(message)
                 .createdAt(System.currentTimeMillis())
                 .build();
+    }
+
+    /**
+     * 自动定位失败时也写入诊断列表，便于 UI 直观看到触发原因
+     */
+    private DiagnoseResult storeFailed(String message, String traceId, String reason,
+                                       String serviceName, String instanceId) {
+        DiagnoseResult result = DiagnoseResult.builder()
+                .id(newTraceId())
+                .reason(reason == null ? REASON_MANUAL : reason)
+                .serviceName(serviceName)
+                .instanceId(instanceId)
+                .traceId(traceId)
+                .command("")
+                .state("FAILED")
+                .summary(message)
+                .createdAt(System.currentTimeMillis())
+                .build();
+        store(result);
+        return result;
     }
 
     private String newTraceId() {
