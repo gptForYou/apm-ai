@@ -1,5 +1,6 @@
 package com.apm.agent.plugin.mysql;
 
+import com.apm.agent.bytebuddy.ByteBuddyErrors;
 import com.apm.agent.config.AgentConfig;
 import com.apm.agent.plugin.ApmPlugin;
 import com.apm.agent.plugin.jdbc.ExecuteAdvice;
@@ -136,7 +137,9 @@ public class MysqlPlugin implements ApmPlugin {
                     @Override
                     public void onError(String typeName, ClassLoader classLoader,
                             JavaModule module, boolean loaded, Throwable throwable) {
-                        logger.debug("[APM-Agent][MysqlPlugin] ERROR: {} - {}", typeName, throwable.getMessage());
+                        if (!ByteBuddyErrors.isBenignResolveError(throwable)) {
+                            logger.debug("[APM-Agent][MysqlPlugin] ERROR: {} - {}", typeName, throwable.getMessage());
+                        }
                     }
 
                     @Override

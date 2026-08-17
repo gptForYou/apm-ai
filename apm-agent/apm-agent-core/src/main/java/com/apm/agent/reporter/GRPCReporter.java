@@ -31,6 +31,9 @@ public class GRPCReporter implements SpanReporter {
 
     private static final Logger logger = LoggerFactory.getLogger(GRPCReporter.class);
 
+    /** 实例注册心跳间隔（毫秒）：启动即注册，周期性刷新，server 未就绪/重启时自动恢复 */
+    private static final long AGENT_REGISTER_INTERVAL_MS = 30000L;
+
     private final AgentConfig config;
     private final BlockingQueue<Span> queue;
     private final BlockingQueue<LogEntry> logQueue;
@@ -71,7 +74,36 @@ public class GRPCReporter implements SpanReporter {
         scheduler.scheduleWithFixedDelay(this::flush, config.getReportIntervalMs(),
                 config.getReportIntervalMs(), TimeUnit.MILLISECONDS);
 
+        // 启动即上报实例信息（服务名/实例ID/主机IP/Arthas 地址），周期心跳刷新，
+        // 使 Server 无需配置 targets 即可路由诊断命令
+        scheduler.scheduleWithFixedDelay(this::registerAgent, 1,
+                AGENT_REGISTER_INTERVAL_MS, TimeUnit.MILLISECONDS);
+
         logger.info("[APM-Agent] Reporter started, target={}:{}", host, port);
+    }
+
+    /**
+     * 上报本实例注册信息（非阻塞式 gRPC 调用，失败下周期自动重试）
+     */
+    private void registerAgent() {
+        if (stub == null) return;
+        try {
+            AgentRegister.Builder builder = AgentRegister.newBuilder()
+                    .setServiceName(config.getServiceName())
+                    .setServiceInstance(getInstanceId())
+                    .setHost(getHostAddress());
+            if (arthasUrlSupplier != null) {
+                String url = arthasUrlSupplier.get();
+                if (url != null && !url.isEmpty()) {
+                    builder.setArthasUrl(url);
+                }
+            }
+            stub.register(builder.build());
+            logger.debug("[APM-Agent] Instance registered: {}@{} host={}", config.getServiceName(),
+                    getInstanceId(), getHostAddress());
+        } catch (Exception e) {
+            logger.debug("[APM-Agent] Instance register failed (will retry): {}", e.getMessage());
+        }
     }
 
     /**

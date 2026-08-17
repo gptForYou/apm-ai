@@ -9,6 +9,17 @@ package apm.trace;
 // Agent 上报 Trace 数据
 service TraceReportService {
   rpc report (TraceSegmentReport) returns (ReportResponse) {}
+  // Agent 启动/周期心跳：上报实例自身信息（服务名/实例ID/主机IP/Arthas 地址），
+  // 使 Server 无需配置 targets 即可按实例路由诊断命令
+  rpc register (AgentRegister) returns (ReportResponse) {}
+}
+
+// Agent 启动注册 / 心跳
+message AgentRegister {
+  string service_name = 1;
+  string service_instance = 2;
+  string host = 3;         // 主机 IP（供诊断回连）
+  string arthas_url = 4;   // 自attach 的 Arthas Http API 地址（未启动为空）
 }
 
 message TraceSegmentReport {

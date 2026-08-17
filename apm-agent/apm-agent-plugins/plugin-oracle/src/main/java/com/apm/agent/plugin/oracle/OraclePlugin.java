@@ -1,5 +1,6 @@
 package com.apm.agent.plugin.oracle;
 
+import com.apm.agent.bytebuddy.ByteBuddyErrors;
 import com.apm.agent.config.AgentConfig;
 import com.apm.agent.plugin.ApmPlugin;
 import com.apm.agent.plugin.jdbc.ExecuteAdvice;
@@ -128,8 +129,10 @@ public class OraclePlugin implements ApmPlugin {
                     @Override
                     public void onError(String typeName, ClassLoader classLoader,
                             JavaModule module, boolean loaded, Throwable throwable) {
-                        AgentDebugLog.log("[DEBUG-Oracle] ERROR: " + typeName + " - " + throwable);
-                        logger.debug("[APM-Agent][OraclePlugin] ERROR: {} - {}", typeName, throwable.getMessage());
+                        if (!ByteBuddyErrors.isBenignResolveError(throwable)) {
+                            AgentDebugLog.log("[DEBUG-Oracle] ERROR: " + typeName + " - " + throwable);
+                            logger.debug("[APM-Agent][OraclePlugin] ERROR: {} - {}", typeName, throwable.getMessage());
+                        }
                     }
 
                     @Override

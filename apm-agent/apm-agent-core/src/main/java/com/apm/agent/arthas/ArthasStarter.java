@@ -9,8 +9,12 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.lang.management.ManagementFactory;
+import java.net.Inet4Address;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.NetworkInterface;
 import java.net.Socket;
+import java.util.Enumeration;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -56,14 +60,19 @@ public class ArthasStarter {
             String pid = currentPid();
             String port = String.valueOf(config.getArthasPort());
             String appName = config.getServiceName();
+            // 自动探测本机局域网 IP：Arthas 服务端绑定到该地址，并把该地址上报 Server，
+            // 使跨机部署时 Server 无需配置 targets 即可回连本实例的 Arthas Http API
+            String targetIp = detectLocalIp();
 
-            logger.info("[APM-Arthas] 拉起 arthas-boot attach pid={}, port={}, app={}", pid, port, appName);
+            logger.info("[APM-Arthas] 拉起 arthas-boot attach pid={}, port={}, app={}, targetIp={}",
+                    pid, port, appName, targetIp);
             ProcessBuilder pb = new ProcessBuilder(
                     javaExe, "-jar", bootJar.getAbsolutePath(),
                     "--attach-only",
+                    "--telnet-port", String.valueOf(config.getArthasTelnetPort()),
                     "--http-port", port,
                     "--app-name", appName,
-                    "--target-ip", "127.0.0.1",
+                    "--target-ip", targetIp,
                     pid);
             pb.redirectErrorStream(true);
             File outLog = new File(System.getProperty("java.io.tmpdir"), "apm-arthas-boot.log");
@@ -77,7 +86,7 @@ public class ArthasStarter {
                 logger.warn("[APM-Arthas] arthas-boot 未在 10s 内退出，强制终止。日志: {}", outLog);
             }
 
-            String url = "http://127.0.0.1:" + config.getArthasPort();
+            String url = "http://" + targetIp + ":" + config.getArthasPort();
             if (waitHttpReady(url, 15000)) {
                 httpUrl = url;
                 logger.info("[APM-Arthas] Arthas Http API 就绪: {}", httpUrl);
@@ -149,6 +158,33 @@ public class ArthasStarter {
         String name = ManagementFactory.getRuntimeMXBean().getName();
         int idx = name.indexOf('@');
         return idx > 0 ? name.substring(0, idx) : name;
+    }
+
+    /**
+     * 探测本机局域网 IPv4 地址（取第一个非回环、非链路本地地址）；
+     * 探测失败时回退 127.0.0.1，保证单机部署行为不变。
+     */
+    private String detectLocalIp() {
+        try {
+            Enumeration<NetworkInterface> nis = NetworkInterface.getNetworkInterfaces();
+            while (nis.hasMoreElements()) {
+                NetworkInterface ni = nis.nextElement();
+                if (!ni.isUp() || ni.isLoopback()) {
+                    continue;
+                }
+                Enumeration<InetAddress> addrs = ni.getInetAddresses();
+                while (addrs.hasMoreElements()) {
+                    InetAddress addr = addrs.nextElement();
+                    if (addr instanceof Inet4Address
+                            && !addr.isLoopbackAddress()
+                            && !addr.isLinkLocalAddress()) {
+                        return addr.getHostAddress();
+                    }
+                }
+            }
+        } catch (Exception ignore) {
+        }
+        return "127.0.0.1";
     }
 
     private boolean waitHttpReady(String url, long timeoutMs) {

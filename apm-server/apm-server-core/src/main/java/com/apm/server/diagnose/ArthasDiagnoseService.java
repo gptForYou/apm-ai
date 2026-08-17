@@ -99,6 +99,7 @@ public class ArthasDiagnoseService {
 
         try {
             String targetBaseUrl = resolveTargetBaseUrl(serviceName, instanceId);
+            result.setTargetBaseUrl(targetBaseUrl);
             if (serviceName != null && !serviceName.trim().isEmpty()
                     && !properties.getTargets().containsKey(serviceName)
                     && !properties.getTargets().isEmpty()
@@ -106,7 +107,6 @@ public class ArthasDiagnoseService {
                 logger.warn("[Diagnose] 服务 {} 未在 apm.diagnose.targets 中配置且无实例自报 Arthas，将回退默认 base-url={}", serviceName, targetBaseUrl);
             }
             ArthasExecResult exec = gateway.exec(cmd, properties.getExecTimeoutMs(), targetBaseUrl);
-            result.setTargetBaseUrl(targetBaseUrl);
             result.setDurationMs(System.currentTimeMillis() - start);
             String captured = summarize(cmd, exec.getResults());
             boolean hasData = hasCapturedData(exec.getResults());
@@ -199,8 +199,8 @@ public class ArthasDiagnoseService {
 
     /**
      * 解析命令应发送到的 Arthas Http API 地址：
-     * 优先取该实例自报的 arthasUrl（Agent 内自attach），回退 apm.diagnose.targets 按服务名配置，
-     * 最终回退 apm.diagnose.base-url。
+     * 优先取该实例自报的 arthasUrl（Agent 内自attach 后上报，最精确），
+     * 未自报时使用 server 侧配置 apm.diagnose.targets 按服务名，最终回退 base-url。
      */
     String resolveTargetBaseUrl(String serviceName, String instanceId) {
         ArthasInstanceRegistry.InstanceInfo inst = pickInstance(serviceName, instanceId);

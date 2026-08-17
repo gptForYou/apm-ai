@@ -32,6 +32,9 @@ public class AgentConfig {
     /** Arthas Http API 端口 */
     private int arthasPort;
 
+    /** Arthas telnet 端口（默认自动取 arthasPort - 4905，保证多应用互不冲突） */
+    private int arthasTelnetPort;
+
     /** Arthas 安装目录（含 arthas-boot.jar），为空则从 classpath 资源尝试 */
     private String arthasHome;
 
@@ -64,6 +67,8 @@ public class AgentConfig {
         config.scanPackages = get("apm.agent.scan.packages", fileProps, "");
         config.arthasEnabled = Boolean.parseBoolean(get("apm.agent.arthas.enabled", fileProps, "false"));
         config.arthasPort = Integer.parseInt(get("apm.agent.arthas.port", fileProps, "8563"));
+        int telnet = Integer.parseInt(get("apm.agent.arthas.telnet-port", fileProps, "0"));
+        config.arthasTelnetPort = telnet > 0 ? telnet : Math.max(3658, config.arthasPort - 4905);
         config.arthasHome = get("apm.agent.arthas.home", fileProps, "");
         config.arthasJava = get("apm.agent.arthas.java", fileProps, "");
 
@@ -134,6 +139,7 @@ public class AgentConfig {
     public String getScanPackages() { return scanPackages; }
     public boolean isArthasEnabled() { return arthasEnabled; }
     public int getArthasPort() { return arthasPort; }
+    public int getArthasTelnetPort() { return arthasTelnetPort; }
     public String getArthasHome() { return arthasHome; }
     public String getArthasJava() { return arthasJava; }
 }

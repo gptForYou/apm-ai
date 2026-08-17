@@ -1,5 +1,6 @@
 package com.apm.agent.plugin.beetlsql;
 
+import com.apm.agent.bytebuddy.ByteBuddyErrors;
 import com.apm.agent.config.AgentConfig;
 import com.apm.agent.plugin.ApmPlugin;
 import com.apm.agent.reporter.GRPCReporter;
@@ -89,7 +90,9 @@ public class BeetlSqlPlugin implements ApmPlugin {
                     @Override
                     public void onError(String typeName, ClassLoader classLoader,
                             JavaModule module, boolean loaded, Throwable throwable) {
-                        debugLog("[DEBUG-BeetlSql] ERROR: " + typeName + " -> " + throwable.getMessage());
+                        if (!ByteBuddyErrors.isBenignResolveError(throwable)) {
+                            debugLog("[DEBUG-BeetlSql] ERROR: " + typeName + " -> " + throwable.getMessage());
+                        }
                     }
 
                     @Override

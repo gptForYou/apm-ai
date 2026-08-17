@@ -1,5 +1,6 @@
 package com.apm.agent.plugin.jdbc;
 
+import com.apm.agent.bytebuddy.ByteBuddyErrors;
 import com.apm.agent.config.AgentConfig;
 import com.apm.agent.plugin.ApmPlugin;
 import com.apm.agent.reporter.GRPCReporter;
@@ -121,7 +122,9 @@ public class JdbcPlugin implements ApmPlugin {
                     @Override
                     public void onError(String typeName, ClassLoader classLoader,
                             JavaModule module, boolean loaded, Throwable throwable) {
-                        logger.debug("[APM-Agent][JdbcPlugin] ERROR: {} - {}", typeName, throwable.getMessage());
+                        if (!ByteBuddyErrors.isBenignResolveError(throwable)) {
+                            logger.debug("[APM-Agent][JdbcPlugin] ERROR: {} - {}", typeName, throwable.getMessage());
+                        }
                     }
 
                     @Override

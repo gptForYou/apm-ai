@@ -50,4 +50,24 @@ public class TraceReceiverService extends TraceReportServiceGrpc.TraceReportServ
             responseObserver.onCompleted();
         }
     }
+
+    @Override
+    public void register(AgentRegister request, StreamObserver<ReportResponse> responseObserver) {
+        try {
+            String serviceName = request.getServiceName();
+            String serviceInstance = request.getServiceInstance();
+            instanceRegistry.register(serviceName, serviceInstance, request.getHost(), request.getArthasUrl());
+            logger.info("[Receiver] Instance registered: service={}, instance={}, host={}, arthasUrl={}",
+                    serviceName, serviceInstance, request.getHost(), request.getArthasUrl());
+            responseObserver.onNext(ReportResponse.newBuilder().setSuccess(true).build());
+            responseObserver.onCompleted();
+        } catch (Exception e) {
+            logger.error("[Receiver] Error processing register", e);
+            responseObserver.onNext(ReportResponse.newBuilder()
+                    .setSuccess(false)
+                    .setMessage(e.getMessage())
+                    .build());
+            responseObserver.onCompleted();
+        }
+    }
 }

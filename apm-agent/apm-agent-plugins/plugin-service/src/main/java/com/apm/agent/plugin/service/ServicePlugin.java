@@ -1,5 +1,6 @@
 package com.apm.agent.plugin.service;
 
+import com.apm.agent.bytebuddy.ByteBuddyErrors;
 import com.apm.agent.config.AgentConfig;
 import com.apm.agent.plugin.ApmPlugin;
 import com.apm.agent.reporter.GRPCReporter;
@@ -59,7 +60,9 @@ public class ServicePlugin implements ApmPlugin {
                     @Override
                     public void onError(String typeName, ClassLoader classLoader,
                             JavaModule module, boolean loaded, Throwable throwable) {
-                        logger.debug("[APM-Agent][ServicePlugin] Error for {}: {}", typeName, throwable.getMessage());
+                        if (!ByteBuddyErrors.isBenignResolveError(throwable)) {
+                            logger.debug("[APM-Agent][ServicePlugin] Error for {}: {}", typeName, throwable.getMessage());
+                        }
                     }
 
                     @Override

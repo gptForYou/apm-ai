@@ -257,10 +257,10 @@ const columns = [
 ]
 
 const instanceColumns = [
-  { title: '服务', key: 'serviceName', width: 140 },
-  { title: '实例 ID', key: 'instanceId' },
-  { title: '主机', key: 'host', width: 140 },
-  { title: 'Arthas 地址', key: 'arthasUrl', width: 240 },
+  { title: '服务', key: 'serviceName', dataIndex: 'serviceName', width: 140 },
+  { title: '实例 ID', key: 'instanceId', dataIndex: 'instanceId' },
+  { title: '主机', key: 'host', dataIndex: 'host', width: 140 },
+  { title: 'Arthas 地址', key: 'arthasUrl', dataIndex: 'arthasUrl', width: 240 },
   { title: '操作', key: 'actions', width: 130, align: 'center' }
 ]
 

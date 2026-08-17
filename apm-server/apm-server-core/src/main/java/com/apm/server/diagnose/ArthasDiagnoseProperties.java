@@ -45,6 +45,9 @@ public class ArthasDiagnoseProperties {
     /** 轮询窗口（毫秒），自动诊断每次向前扫描的时间段 */
     private long pollWindowMs = 30000;
 
+    /** 实例注册 TTL（秒），超过该时长无心跳/上报则视为下线并从列表移除 */
+    private long instanceTtlSeconds = 90;
+
     /**
      * 按服务名路由的 Arthas Http API 地址（多服务/多机部署时使用）。
      * key=serviceName，value=http://host:8563；未匹配到则回退 baseUrl。
@@ -130,6 +133,14 @@ public class ArthasDiagnoseProperties {
 
     public void setPollWindowMs(long pollWindowMs) {
         this.pollWindowMs = pollWindowMs;
+    }
+
+    public long getInstanceTtlSeconds() {
+        return instanceTtlSeconds;
+    }
+
+    public void setInstanceTtlSeconds(long instanceTtlSeconds) {
+        this.instanceTtlSeconds = instanceTtlSeconds;
     }
 
     public Map<String, String> getTargets() {

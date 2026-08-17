@@ -1,5 +1,6 @@
 package com.apm.agent.plugin.log4j2;
 
+import com.apm.agent.bytebuddy.ByteBuddyErrors;
 import com.apm.agent.config.AgentConfig;
 import com.apm.agent.plugin.ApmPlugin;
 import com.apm.agent.reporter.GRPCReporter;
@@ -108,8 +109,10 @@ public class Log4j2Plugin implements ApmPlugin {
                     @Override
                     public void onError(String typeName, ClassLoader classLoader,
                             JavaModule module, boolean loaded, Throwable throwable) {
-                        AgentDebugLog.log("[DEBUG-Log4j2] ERROR: " + typeName + " -> " + throwable);
-                        logger.debug("[APM-Agent][Log4j2Plugin] ERROR: {} - {}", typeName, throwable.getMessage());
+                        if (!ByteBuddyErrors.isBenignResolveError(throwable)) {
+                            AgentDebugLog.log("[DEBUG-Log4j2] ERROR: " + typeName + " -> " + throwable);
+                            logger.debug("[APM-Agent][Log4j2Plugin] ERROR: {} - {}", typeName, throwable.getMessage());
+                        }
                     }
 
                     @Override
