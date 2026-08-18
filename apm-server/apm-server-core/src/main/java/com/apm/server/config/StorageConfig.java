@@ -16,14 +16,18 @@ import com.baomidou.mybatisplus.annotation.DbType;
 import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
 import com.baomidou.mybatisplus.extension.plugins.inner.PaginationInnerInterceptor;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * 存储配置 —— 根据 apm.storage.type 选择 H2 或 MySQL，并使用 MyBatis Plus ORM。
+ * <p>
+ * type=opensearch 时本配置整体跳过，由 storage-opensearch 的 OpenSearchStorageConfig 提供存储 Bean。
  */
 @Configuration
+@ConditionalOnExpression("'${apm.storage.type:h2}'.equals('h2') || '${apm.storage.type:h2}'.equals('mysql')")
 public class StorageConfig {
 
     @Value("${apm.storage.type:h2}")
