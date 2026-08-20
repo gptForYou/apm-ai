@@ -98,6 +98,16 @@ public class OpenSearchJvmMetricStorage implements JvmMetricStorage {
                 dto.setTimestamp(longVal(src.get("ts")));
                 dto.setName(str(src.get("name")));
                 dto.setValue(doubleVal(src.get("value")));
+                Object tags = src.get("tags");
+                if (tags instanceof Map) {
+                    Map<String, String> tagMap = new HashMap<>();
+                    for (Map.Entry<?, ?> e : ((Map<?, ?>) tags).entrySet()) {
+                        if (e.getKey() != null && e.getValue() != null) {
+                            tagMap.put(String.valueOf(e.getKey()), String.valueOf(e.getValue()));
+                        }
+                    }
+                    dto.setTags(tagMap);
+                }
                 metrics.add(dto);
             }
         } catch (OpenSearchException e) {

@@ -66,7 +66,7 @@
 ┌───────────────────────────────────▼───────────────────────────────────┐
 │                          存储层 (Storage)                              │
 │   OpenSearch（日志/向量 RAG）/ MySQL(元数据) / Redis(缓存)            │
-│   （当前已落地：H2 内嵌 / MySQL；OpenSearch 为日志存储与 AI 检索目标） │
+│   （已落地：H2 内嵌 / MySQL / OpenSearch 三套，`apm.storage.type` 统一切换）│
 └───────────────────────────────────▲───────────────────────────────────┘
                                     │ gRPC / HTTP
 ┌───────────────────────────────────┴───────────────────────────────────┐
@@ -124,7 +124,7 @@ apm-parent/                          ← 父 POM（依赖 BOM + 插件管理）
 │   │   ├── storage-spi/             ← 接口抽象（Trace/Log/JvmMetric + MyBatis 骨架）
 │   │   ├── storage-mysql/           ← MySQL 实现
 │   │   ├── storage-h2/              ← H2 实现（All-in-One 开发模式）
-│   │   └── storage-opensearch/      ← OpenSearch 实现（日志检索 + 向量 RAG）
+│   │   └── storage-opensearch/      ← OpenSearch 实现（Trace/Log/JVM 指标 + 全文检索）
 │   │
 │   └── apm-server-ui/               ← 前端（构建产物打入 Server jar）
 │       ├── package.json             ← Vue 3 + Vite + Ant Design Vue + ECharts
@@ -154,7 +154,7 @@ apm-parent/                          ← 父 POM（依赖 BOM + 插件管理）
 | OAP 框架 | Spring Boot 2.7.18 + Spring MVC | Java 8 最高可用 Boot 版本 |
 | 高吞吐缓冲 | Disruptor 3.4 + @Async 线程池 | 替代 WebFlux，无锁环形队列 |
 | 流式聚合 | 内存时间窗 + ScheduledExecutor | 初期简单，后期可换 Flink |
-| Trace/Log 存储 | H2（开发） / MySQL 8.0（生产） / **OpenSearch（日志检索）** | 日志存储切换 OpenSearch：BM25 全文检索 + k-NN 向量检索，天然支撑 AI |
+| Trace/Log 存储 | H2（开发） / MySQL 8.0（生产） / **OpenSearch（全文检索）** | 三套已落地，`apm.storage.type` 统一切换；OpenSearch BM25 检索支撑 AI |
 | 指标存储 | JVM 指标存 H2/MySQL | 时序聚合（ClickHouse）预留 |
 | 元数据/配置 | MySQL 5.7 / 8.0 | 服务注册、告警规则、用户配置 |
 | 缓存 | Redis (Lettuce / Jedis) | AI 响应缓存、热点查询 |
@@ -185,9 +185,9 @@ apm-parent/                          ← 父 POM（依赖 BOM + 插件管理）
 
 交付物：微服务间调用链完整串联，UI 展示服务拓扑图 + 链路详情。
 
-#### Phase 3：Metrics + Log 采集（3~4 周）✅（主体）
+#### Phase 3：Metrics + Log 采集（3~4 周）✅
 
-JVM 指标采集（JMX）✅、服务端指标聚合、Log4j2 Appender 注入 traceId ✅、日志-链路关联 ✅、**日志存储切换 OpenSearch（未做，用 H2/MySQL 替代）**、UI 指标面板 ✅ 与日志查询 ✅。
+JVM 指标采集（JMX）✅、服务端指标聚合、Log4j2 Appender 注入 traceId ✅、日志-链路关联 ✅、**日志存储切换 OpenSearch ✅**、UI 指标面板 ✅ 与日志查询 ✅。
 
 交付物：Trace + Metrics + Log 三支柱可观测能力（核心能力已具备）。
 
@@ -218,13 +218,13 @@ Agent 性能优化、OAP 集群化、数据 TTL / 降采样、多租户、开放
 ```
 Week 1-3    ████ Phase 1: 骨架 + 最小链路          ✅ 已完成
 Week 4-7    ████████ Phase 2: 插件体系 + Trace 完善  ✅ 已完成
-Week 8-11   ████████ Phase 3: Metrics + Log          ✅ 主体已完成（ES 切换未做）
+Week 8-11   ████████ Phase 3: Metrics + Log          ✅ 已完成（OpenSearch 存储切换已落地）
 Week 12-16  ██████████ Phase 4: AI 智能分析          ⬜ 待启动
 Week 17-19  ██████ Phase 5: 告警引擎                ⬜ 待启动
 Week 20+    ──────── Phase 6: 生产加固(持续)        ⬜ 待启动
 ```
 
-原计划约 5 个月（1 人全职），Phase 1~3 已实际落地；Phase 4（AI）与 Phase 5（告警）待启动。
+原计划约 5 个月（1 人全职），Phase 1~3 已实际落地（含 OpenSearch 存储切换）；Phase 4（AI）与 Phase 5（告警）待启动。
 
 ### 2.5 测试策略
 
@@ -256,7 +256,7 @@ Week 20+    ──────── Phase 6: 生产加固(持续)        ⬜ �
 
 **开发模式（All-in-One）：** 单 fat jar 内嵌 gRPC Server + Spring MVC + H2 + 静态 UI，`java -jar apm-all-in-one.jar` 零依赖启动。✅ 已落地。
 
-**生产模式（分布式）：** OAP 无状态水平扩展，Agent 通过配置指向 OAP 集群地址，OpenSearch / MySQL 独立部署。⬜ 预留（当前可用 MySQL 存储）。
+**生产模式（分布式）：** OAP 无状态水平扩展，Agent 通过配置指向 OAP 集群地址，OpenSearch / MySQL 独立部署。✅ OpenSearch 已可用（`apm.storage.type=opensearch`）。
 
 **Docker Compose：** 提供一键体验编排文件。⬜ 预留。
 
@@ -264,7 +264,7 @@ Week 20+    ──────── Phase 6: 生产加固(持续)        ⬜ �
 
 Agent 端两级覆盖：JVM `-D` 参数（高优先级）> `apm-config.properties` 文件（低优先级）。核心配置项包括 `apm.agent.service.name`、`apm.backend_url`、`apm.sample_rate`、`apm.max_span_count`、`apm.ignore_suffix`、`apm.plugins_disabled`、`apm.agent.scan.packages` 等。
 
-OAP 端：标准 Spring Boot `application.yml`，涵盖 receiver 端口（gRPC :5299 / HTTP :52599）、storage 类型（h2|mysql|opensearch，支持日志单独切换 OpenSearch）与连接、Arthas 诊断 `apm.diagnose.*` 等。
+OAP 端：标准 Spring Boot `application.yml`，涵盖 receiver 端口（gRPC :5299 / HTTP :52599）、storage 类型（`h2` / `mysql` / `opensearch`，统一切换全部数据）与连接、Arthas 诊断 `apm.diagnose.*` 等。
 
 ### 2.9 数据安全
 
@@ -307,8 +307,8 @@ OAP 端：标准 Spring Boot `application.yml`，涵盖 receiver 端口（gRPC :
 | 风险 | 应对 |
 |------|------|
 | ByteBuddy 与业务 AOP/热部署冲突 | 插件级开关 + 排除包配置 |
-| OpenSearch 与 ES 生态迁移 | 存储层 SPI 设计，日志存储独立切换，可无缝迁移 OpenSearch / ES 8 |
-| JDK 8 与 OpenSearch 客户端版本 | agent 需 JDK 8，但 server 独立部署，启动用 JDK 11+/21 即可直接用官方 opensearch-java（需 11+）；代码仍按 Java 8 编译 |
+| OpenSearch 与 ES 生态迁移 | 存储层 SPI 设计 + `storage-opensearch` 已实现官方 opensearch-java 客户端，可无缝迁移 OpenSearch / ES 8 |
+| JDK 8 与 OpenSearch 客户端版本 | agent 需 JDK 8，但 server 独立部署，启动用 JDK 11+/21 即可直接用官方 opensearch-java（需 11+）；代码仍按 Java 8 编译，opensearch 模块通过 `-Dapm.opensearch=true` profile 单独构建 |
 | 大模型 API 不稳定/限流 | 多 Provider 故障转移 + 私有化部署（可选） |
 | Java 8 生态库停更 | 锁定版本 + OWASP Dependency Check |
 | 高并发内存压力 | Disruptor 背压 + 动态采样率 |
@@ -325,8 +325,8 @@ OAP 端：标准 Spring Boot `application.yml`，涵盖 receiver 端口（gRPC :
 |------|------|------|
 | Phase 1 | 骨架 + 最小链路（Agent → gRPC → H2 → UI） | ✅ 完成 |
 | Phase 2 | 插件体系（10 插件）+ 跨进程传播 + 拓扑 | ✅ 完成 |
-| Phase 3 | JVM 指标 + 日志采集关联 + UI（数据库/JVM/日志） | ✅ 主体完成（ES 未做） |
-| Phase 4 | AI 智能分析 | ⬜ 待启动 |
+| Phase 3 | JVM 指标 + 日志采集关联 + UI（数据库/JVM/日志）+ OpenSearch 存储 | ✅ 完成（ClickHouse 未做） |
+| Phase 4 | AI 智能分析（OpenSearch BM25 + LLM） | ⬜ 待启动 |
 | Phase 5 | 告警引擎 | ⬜ 待启动 |
 | 附加 | Arthas 在线深度诊断（详见第四节） | ✅ 完成 |
 
@@ -362,24 +362,24 @@ HttpClient 插件在 HTTP 请求头注入 `X-APM-TraceId` / `X-APM-SpanId` / `X-
 - `plugin-jvm-metrics` 采集 JVM 指标，`MetricReceiverService` 接收，`JvmMetricStorage`（H2/MySQL）存储；
 - UI「JVM 指标」页（`JvmMetrics.vue`）展示堆内存 / 线程 / GC / CPU 等时序曲线。
 
-### 3.6 存储层（已落地 H2 / MySQL，可选 OpenSearch）
+### 3.6 存储层（已落地 H2 / MySQL / OpenSearch）
 
 | 存储 | 说明 | 状态 |
 | --- | --- | --- |
 | `storage-spi` | Trace / Log / JvmMetric 三组接口 + MyBatis 抽象基类 | ✅ |
 | `storage-h2` | 内嵌 H2，All-in-One 默认（零配置） | ✅ |
 | `storage-mysql` | MySQL 8.0，`apm.storage.type=mysql` 一键切换 | ✅ |
-| `storage-opensearch` | OpenSearch：BM25 全文检索（Trace/Log/JVM 指标统一存储），AI RAG 底座 | ⬜ 规划中 |
+| `storage-opensearch` | OpenSearch：Trace/Log/JVM 指标统一存储 + BM25 全文检索，AI RAG 底座 | ✅ 已落地 |
 | `storage-clickhouse` | 时序聚合（指标） | ⬜ 预留 |
 
 > 已知限制：H2 为**内存库，服务重启即清空** Trace / 日志 / 指标 / 诊断记录；生产请切换 MySQL 或 OpenSearch。
 > **统一切换**：仅用 `apm.storage.type` 一个配置项（`h2` / `mysql` / `opensearch`）控制 Trace / Log / JVM 指标**全部**存储实现，不做存储粒度拆分。
 
-### 3.6.1 存储切换 OpenSearch（目标方案）
+### 3.6.1 OpenSearch 存储（已落地 ✅）
 
-- **配置**：`apm.storage.type=opensearch` 即切换**全部**数据（Trace/Log/JVM 指标 → OpenSearch 索引）；`apm.storage.opensearch.uris=http://localhost:9200`。
-- **接入**：新增 `storage-opensearch` 模块，同时实现 `TraceStorage` / `LogStorage` / `JvmMetricStorage` 三组接口，使用官方 **`opensearch-java`** 客户端。**JDK 拆分**：代码统一按 Java 8 编译（兼容 agent/demo），server 独立部署时**用 JDK 11+/21 启动**（满足 opensearch-java 要求，本机 `jdk21.0.2` 即可）；agent 仍挂 JDK 8 业务应用不受影响。
-- **索引设计**：`apm-trace` / `apm-log-YYYY.MM.dd`（按天滚动）/ `apm-metric`；`service_name` / `log_level` / `trace_id` / `log_time` 为 keyword/range 过滤字段，`message` 全文（standard 分词，可扩展 IK 中文分词）；预留 `message_embedding`（`knn_vector`）供后续向量检索。
+- **配置**：`apm.storage.type=opensearch` 即切换**全部**数据（Trace/Log/JVM 指标 → OpenSearch 索引）；`apm.storage.opensearch.uris=http://localhost:9200`（可多节点，支持基本认证）。
+- **接入**：`storage-opensearch` 模块同时实现 `TraceStorage` / `LogStorage` / `JvmMetricStorage` 三组接口，使用官方 **`opensearch-java`** 客户端。**构建/运行**：代码统一按 Java 8 编译；opensearch 模块默认不参与 reactor（opensearch-java 需 JDK 11+，与 agent 的 JDK8 tools.jar 依赖冲突），以 `-Dapm.opensearch=true` profile 单独构建；server 用 **JDK 11+/21 启动**（本机 `jdk21.0.2`），agent 仍挂 JDK 8 业务应用。
+- **索引设计**（已实现）：`apm-trace`（span + trace 聚合双文档，painless 脚本跨批幂等合并）/ `apm-log-YYYY.MM.dd`（按天滚动，含索引模板）/ `apm-metric`；`service_name` / `log_level` / `trace_id` / `log_time` 为 keyword/range 过滤字段，`message` 全文（BM25）；预留 `message_embedding`（`knn_vector`）供后续向量检索。
 - **AI 对接（Phase 4）**：初版 **BM25** 全文检索命中日志/错误聚类 → 上下文喂给 LLM 归因/根因；向量 Hybrid Search 为增强项（embedding 可用外部 API 或 OpenSearch ML Commons，不依赖本地 Ollama）。
 
 ### 3.7 服务端 REST API
@@ -428,9 +428,9 @@ JDK 8 / Spring Boot 2.7.18，挂载 agent 演示埋点，接口分组：
 
 ### 3.11 待推进事项
 
-- **存储切换 OpenSearch**：实现 `storage-opensearch` 模块（Trace/Log/JVM 指标三组），`apm.storage.type=opensearch` 一键切换（详见 3.6.1）⬜；
-- **Phase 4：AI 智能分析**（日志归因 / 根因定位 / 对话式查询，基于 OpenSearch Hybrid Search + LLM）⬜；
+- **Phase 4：AI 智能分析**（日志归因 / 根因定位 / 对话式查询，基于 OpenSearch BM25 + LLM）⬜；
 - **Phase 5：告警引擎**（规则 + Webhook/钉钉/邮件通道）⬜；
+- **向量检索增强**：OpenSearch k-NN + Hybrid Search（embedding 可用外部 API 或 ML Commons）⬜；
 - **Arthas MCP 联动**：对接 Phase 4，由 LLM 自动发起诊断并总结根因（P5 预留）；
 - ClickHouse 指标存储、Redis 缓存接入、跨进程 MQ 传播、MyBatis/Druid/RocketMQ/Logback 插件。
 

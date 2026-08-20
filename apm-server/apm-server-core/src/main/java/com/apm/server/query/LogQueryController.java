@@ -25,7 +25,7 @@ public class LogQueryController {
 
     /**
      * 查询日志列表
-     * GET /api/logs?start=xxx&end=xxx&service=xxx&level=ERROR&traceId=xxx&limit=100&offset=0
+     * GET /api/logs?start=xxx&end=xxx&service=xxx&level=ERROR&traceId=xxx&content=xxx&limit=100&offset=0
      */
     @GetMapping
     public ResponseEntity<Map<String, Object>> listLogs(
@@ -34,11 +34,12 @@ public class LogQueryController {
             @RequestParam(required = false) String service,
             @RequestParam(required = false) String level,
             @RequestParam(required = false) String traceId,
+            @RequestParam(required = false) String content,
             @RequestParam(defaultValue = "100") int limit,
             @RequestParam(defaultValue = "0") int offset) {
 
-        List<LogDTO> logs = storage.queryLogs(start, end, service, level, traceId, limit, offset);
-        long total = storage.countLogs(start, end, service, level, traceId);
+        List<LogDTO> logs = storage.queryLogs(start, end, service, level, traceId, content, limit, offset);
+        long total = storage.countLogs(start, end, service, level, traceId, content);
 
         Map<String, Object> result = new HashMap<>();
         result.put("logs", logs);

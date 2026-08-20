@@ -20,6 +20,7 @@ import java.lang.management.ThreadMXBean;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.ArrayList;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -27,7 +28,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * CPU、堆/非堆内存(init/max/used/committed)、内存池、GC、线程(含状态分布)、类加载、
  * JIT 编译、uptime、OS 物理内存/交换、系统负载、磁盘(容量+吞吐)、网络收发吞吐。
  * <p>
- * 网络与磁盘 IO 吞吐依赖 Linux /proc 文件系统，Windows 下自动跳过该维度。
+ * 网络与磁盘 IO 吞吐按平台分派：Linux 读 /proc（diskstats、net/dev），
+ * macOS 调用系统命令（iostat、netstat -ib）；Windows 下自动跳过该维度。
  */
 public final class JvmMetricCollector {
 
@@ -39,6 +41,10 @@ public final class JvmMetricCollector {
 
     private static final Map<String, long[]> DISK_IO_STATE = new ConcurrentHashMap<>();
     private static volatile long DISK_IO_LAST_TS = 0L;
+
+    private static final String OS_NAME = System.getProperty("os.name", "").toLowerCase();
+    private static final boolean IS_LINUX = OS_NAME.contains("linux");
+    private static final boolean IS_MAC = OS_NAME.contains("mac");
 
     /**
      * 采集当前 JVM 指标，生成一次上报报文。
@@ -223,12 +229,20 @@ public final class JvmMetricCollector {
     }
 
     /**
-     * 磁盘读写吞吐 —— 解析 Linux /proc/diskstats，两次采样差值 / 时间窗得出每秒字节数。
+     * 磁盘读写吞吐 —— 按 OS 分派采集，两次采样差值 / 时间窗得出每秒字节数。
      */
     private static void collectDiskIo(MetricReport.Builder report) {
+        if (IS_LINUX) {
+            collectDiskIoLinux(report);
+        } else if (IS_MAC) {
+            collectDiskIoMac(report);
+        }
+    }
+
+    private static void collectDiskIoLinux(MetricReport.Builder report) {
         File stats = new File("/proc/diskstats");
         if (!stats.exists()) {
-            return; // 非 Linux，跳过
+            return;
         }
         long now = System.currentTimeMillis();
         Map<String, long[]> current = readDiskStats(stats);
@@ -248,6 +262,70 @@ public final class JvmMetricCollector {
             DISK_IO_STATE.put(entry.getKey(), cur);
         }
         DISK_IO_LAST_TS = now;
+    }
+
+    /**
+     * macOS 磁盘吞吐 —— iostat 只给出各盘总吞吐（KB/t xfrs MB，MB 为十进制 MB/s），
+     * 无法区分读/写，故将总吞吐同时报为读与写两个指标，保证前端图表有数据。
+     * 每次调用 iostat -d -I 1 2，最后一行为采样窗口增量，直接作为吞吐上报。
+     */
+    private static void collectDiskIoMac(MetricReport.Builder report) {
+        Map<String, Long> throughput = readIostat();
+        if (throughput == null) {
+            return;
+        }
+        for (Map.Entry<String, Long> entry : throughput.entrySet()) {
+            String name = entry.getKey();
+            double mbPerSec = entry.getValue();
+            // iostat 的 MB 为 10^6 字节
+            double bytesPerSec = mbPerSec * 1000000.0;
+            addValue(report, "jvm.disk.read_throughput", bytesPerSec, tag("disk_name", name));
+            addValue(report, "jvm.disk.write_throughput", bytesPerSec, tag("disk_name", name));
+        }
+    }
+
+    /**
+     * 执行 {@code iostat -d -I 1 2}，返回 {@code diskName -> MB/s}。
+     * 解析失败或无数据返回 null。
+     */
+    private static Map<String, Long> readIostat() {
+        try {
+            Process process = new ProcessBuilder("iostat", "-d", "-I", "1", "2").start();
+            List<String> lines = new ArrayList<>();
+            try (BufferedReader reader = new BufferedReader(new java.io.InputStreamReader(process.getInputStream()))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    String t = line.trim();
+                    if (!t.isEmpty()) {
+                        lines.add(t);
+                    }
+                }
+            }
+            process.waitFor();
+            if (lines.size() < 2) {
+                return null;
+            }
+            // 首行为盘名列表（可能多个盘：disk0 disk1 ...）
+            String[] disks = lines.get(0).split("\\s+");
+            if (disks.length == 0) {
+                return null;
+            }
+            // 最后一行是采样窗口增量，每盘 3 列：KB/t xfrs MB
+            String[] vals = lines.get(lines.size() - 1).split("\\s+");
+            Map<String, Long> result = new HashMap<>();
+            for (int i = 0; i < disks.length; i++) {
+                int mbIdx = i * 3 + 2;
+                if (vals.length > mbIdx) {
+                    try {
+                        result.put(disks[i], (long) Double.parseDouble(vals[mbIdx]));
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+            }
+            return result.isEmpty() ? null : result;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private static Map<String, long[]> readDiskStats(File stats) {
@@ -271,12 +349,20 @@ public final class JvmMetricCollector {
     }
 
     /**
-     * 网络收发吞吐 —— 解析 Linux /proc/net/dev，两次采样差值 / 时间窗得出每秒字节数。
+     * 网络收发吞吐 —— 按 OS 分派采集，两次采样差值 / 时间窗得出每秒字节数。
      */
     private static void collectNetwork(MetricReport.Builder report) {
+        if (IS_LINUX) {
+            collectNetworkLinux(report);
+        } else if (IS_MAC) {
+            collectNetworkMac(report);
+        }
+    }
+
+    private static void collectNetworkLinux(MetricReport.Builder report) {
         File dev = new File("/proc/net/dev");
         if (!dev.exists()) {
-            return; // 非 Linux，跳过
+            return;
         }
         long now = System.currentTimeMillis();
         Map<String, long[]> current = readNetDev(dev);
@@ -296,6 +382,70 @@ public final class JvmMetricCollector {
             NET_STATE.put(entry.getKey(), cur);
         }
         NET_LAST_TS = now;
+    }
+
+    /**
+     * macOS 网络吞吐 —— 解析 {@code netstat -ib} 各网卡累计收发字节，两次采样差值得出每秒吞吐。
+     */
+    private static void collectNetworkMac(MetricReport.Builder report) {
+        long now = System.currentTimeMillis();
+        Map<String, long[]> current = readNetDevMac();
+        if (current == null) {
+            return;
+        }
+        long window = now - NET_LAST_TS;
+        for (Map.Entry<String, long[]> entry : current.entrySet()) {
+            long[] cur = entry.getValue();
+            long[] prev = NET_STATE.get(entry.getKey());
+            if (prev != null && cur[0] >= prev[0] && cur[1] >= prev[1] && NET_LAST_TS > 0 && window > 0) {
+                long recvDelta = Math.max(0, cur[0] - prev[0]);
+                long sendDelta = Math.max(0, cur[1] - prev[1]);
+                addValue(report, "jvm.network.receive_throughput", recvDelta * 1000.0 / window, tag("nic", entry.getKey()));
+                addValue(report, "jvm.network.send_throughput", sendDelta * 1000.0 / window, tag("nic", entry.getKey()));
+            }
+            NET_STATE.put(entry.getKey(), cur);
+        }
+        NET_LAST_TS = now;
+    }
+
+    /**
+     * 执行 {@code netstat -ib}，返回 {@code nicName -> (接收字节, 发送字节)}。
+     * 仅解析 &lt;Link#N&gt; 行（含硬网卡与虚拟网卡），IP 行跳过防重复计数。
+     */
+    private static Map<String, long[]> readNetDevMac() {
+        try {
+            Process process = new ProcessBuilder("netstat", "-ib").start();
+            Map<String, long[]> result = new HashMap<>();
+            try (BufferedReader reader = new BufferedReader(new java.io.InputStreamReader(process.getInputStream()))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    String t = line.trim();
+                    if (t.isEmpty() || t.startsWith("Name") || t.startsWith("Mtu")) {
+                        continue;
+                    }
+                    int linkIdx = t.indexOf("<Link#");
+                    if (linkIdx < 0) {
+                        continue;
+                    }
+                    String[] parts = t.split("\\s+");
+                    // Link 行 Address 为空，split 后各列左移：
+                    // Name(0) Mtu(1) Network(2) Ipkts(3) Ierrs(4) Ibytes(5) Opkts(6) Oerrs(7) Obytes(8) Coll(9)
+                    if (parts.length < 10) {
+                        continue;
+                    }
+                    try {
+                        long ibytes = Long.parseLong(parts[5]); // 接收字节
+                        long obytes = Long.parseLong(parts[8]); // 发送字节
+                        result.put(parts[0], new long[]{ibytes, obytes});
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+            }
+            process.waitFor();
+            return result.isEmpty() ? null : result;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private static Map<String, long[]> readNetDev(File dev) {

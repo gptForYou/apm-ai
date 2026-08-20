@@ -569,11 +569,11 @@ const renderCharts = () => {
     const read = sumByTime('jvm.disk.read_throughput').map(([t, v]) => [t, v / 1048576])
     const write = sumByTime('jvm.disk.write_throughput').map(([t, v]) => [t, v / 1048576])
     diskioChart.setOption({
-      tooltip: { trigger: 'axis', backgroundColor: '#1c2333', borderColor: '#30363d', textStyle: { color: '#e6edf3' }, valueFormatter: (v) => `${v} MB/s` },
+      tooltip: { trigger: 'axis', backgroundColor: '#1c2333', borderColor: '#30363d', textStyle: { color: '#e6edf3' }, valueFormatter: (v) => `${v.toFixed(2)} MB/s` },
       legend: { data: ['读', '写'], top: 4, textStyle: { color: '#e6edf3' } },
       grid: { left: 60, right: 20, top: 30, bottom: 30 },
       xAxis: { type: 'time', axisLine: { lineStyle: { color: '#30363d' } }, axisLabel: { color: '#8b949e' } },
-      yAxis: { type: 'value', axisLabel: { color: '#8b949e' }, splitLine: { lineStyle: { color: '#21262d' } } },
+      yAxis: { type: 'value', axisLabel: { color: '#8b949e', formatter: (v) => v.toFixed(2) }, splitLine: { lineStyle: { color: '#21262d' } } },
       color: ['#00b368', '#ff5252'],
       series: [gbSeries(read, '#00b368', '读'), gbSeries(write, '#ff5252', '写')]
     }, true)
@@ -585,11 +585,11 @@ const renderCharts = () => {
     const recv = sumByTime('jvm.network.receive_throughput').map(([t, v]) => [t, v / 1024])
     const send = sumByTime('jvm.network.send_throughput').map(([t, v]) => [t, v / 1024])
     networkChart.setOption({
-      tooltip: { trigger: 'axis', backgroundColor: '#1c2333', borderColor: '#30363d', textStyle: { color: '#e6edf3' }, valueFormatter: (v) => `${v} KB/s` },
+      tooltip: { trigger: 'axis', backgroundColor: '#1c2333', borderColor: '#30363d', textStyle: { color: '#e6edf3' }, valueFormatter: (v) => `${v.toFixed(2)} KB/s` },
       legend: { data: ['接收', '发送'], top: 4, textStyle: { color: '#e6edf3' } },
       grid: { left: 60, right: 20, top: 30, bottom: 30 },
       xAxis: { type: 'time', axisLine: { lineStyle: { color: '#30363d' } }, axisLabel: { color: '#8b949e' } },
-      yAxis: { type: 'value', axisLabel: { color: '#8b949e' }, splitLine: { lineStyle: { color: '#21262d' } } },
+      yAxis: { type: 'value', axisLabel: { color: '#8b949e', formatter: (v) => v.toFixed(2) }, splitLine: { lineStyle: { color: '#21262d' } } },
       color: ['#00d2ff', '#ff7ab6'],
       series: [gbSeries(recv, '#00d2ff', '接收'), gbSeries(send, '#ff7ab6', '发送')]
     }, true)

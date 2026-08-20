@@ -39,6 +39,14 @@
               allow-clear
             />
           </a-form-item>
+          <a-form-item label="内容">
+            <a-input
+              v-model:value="contentQuery"
+              placeholder="日志内容模糊搜索"
+              style="width: 200px"
+              allow-clear
+            />
+          </a-form-item>
           <a-form-item>
             <a-space>
               <a-button type="primary" @click="handleSearch">
@@ -77,11 +85,12 @@
             <span class="log-thread">{{ record.thread }}</span>
           </template>
           <template v-if="column.key === 'message'">
-            <a-tooltip placement="topLeft" :title="record.message">
+            <a-tooltip placement="topLeft" :title="record.highlightedMessage || record.message">
               <span
                 class="log-message"
                 :class="{ 'log-error': record.level === 'ERROR', 'log-warn': record.level === 'WARN' }"
-              >{{ record.message }}</span>
+                v-html="record.highlightedMessage || escapeHtml(record.message)"
+              ></span>
             </a-tooltip>
           </template>
           <template v-if="column.key === 'stackTrace'">
@@ -118,6 +127,7 @@ import dayjs from 'dayjs'
 
 const level = ref(undefined)
 const traceIdQuery = ref('')
+const contentQuery = ref('')
 const serviceName = ref('')
 const services = ref([])
 const servicesLoading = ref(false)
@@ -208,6 +218,7 @@ const fetchLogs = async () => {
     if (serviceName.value) params.service = serviceName.value
     if (level.value) params.level = level.value
     if (traceIdQuery.value) params.traceId = traceIdQuery.value
+    if (contentQuery.value) params.content = contentQuery.value
     const res = await axios.get('/api/logs', { params })
     logs.value = res.data.logs || []
     pagination.value.total = res.data.total
@@ -220,6 +231,8 @@ const fetchLogs = async () => {
 }
 
 const formatTime = (ts) => dayjs(ts).format('YYYY-MM-DD HH:mm:ss')
+
+const escapeHtml = (s) => (s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
 const handleSearch = () => {
   pagination.value.current = 1
@@ -234,6 +247,7 @@ const showStack = (record) => {
 const reset = () => {
   level.value = undefined
   traceIdQuery.value = ''
+  contentQuery.value = ''
   serviceName.value = ''
   handleSearch()
 }
@@ -264,6 +278,13 @@ onMounted(() => {
   font-family: 'Consolas', 'Courier New', monospace;
   font-size: 12px;
   color: #c9d1d9;
+}
+.log-message :deep(.log-hl) {
+  background: #ffb74d;
+  color: #1c2333;
+  border-radius: 2px;
+  padding: 0 1px;
+  font-weight: 600;
 }
 .log-error {
   color: #ff5252;

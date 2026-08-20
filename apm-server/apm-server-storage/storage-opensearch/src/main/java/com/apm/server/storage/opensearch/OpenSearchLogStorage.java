@@ -58,7 +58,7 @@ public class OpenSearchLogStorage implements LogStorage {
         }
     }
 
-    private Query buildLogQuery(long startTime, long endTime, String service, String level, String traceId) {
+    private Query buildLogQuery(long startTime, long endTime, String service, String level, String traceId, String content) {
         List<Query> must = new ArrayList<>();
         must.add(Query.of(q -> q.range(r -> r.field("log_time")
                 .gte(org.opensearch.client.json.JsonData.of(startTime))
@@ -75,26 +75,53 @@ public class OpenSearchLogStorage implements LogStorage {
             must.add(Query.of(q -> q.wildcard(w -> w.field("trace_id")
                     .value("*" + traceId.trim() + "*"))));
         }
+        if (content != null && !content.trim().isEmpty()) {
+            // 内容模糊搜索：match_phrase 支持短语分词匹配，配合 highlight 高亮
+            must.add(Query.of(q -> q.matchPhrase(m -> m.field("message")
+                    .query(content.trim()))));
+        }
         return Query.of(q -> q.bool(b -> b.must(must)));
     }
 
-    @SuppressWarnings({"unchecked", "rawtypes"})
     @Override
     public List<LogDTO> queryLogs(long startTime, long endTime, String service, String level, String traceId,
                                   int limit, int offset) {
+        return queryLogs(startTime, endTime, service, level, traceId, null, limit, offset);
+    }
+
+    @Override
+    public long countLogs(long startTime, long endTime, String service, String level, String traceId) {
+        return countLogs(startTime, endTime, service, level, traceId, null);
+    }
+
+    @Override
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    public List<LogDTO> queryLogs(long startTime, long endTime, String service, String level, String traceId,
+                                  String content, int limit, int offset) {
         List<LogDTO> logs = new ArrayList<>();
         try {
-            Query query = buildLogQuery(startTime, endTime, service, level, traceId);
+            Query query = buildLogQuery(startTime, endTime, service, level, traceId, content);
             SearchRequest.Builder req = new SearchRequest.Builder();
             req.index(support.logIndices(startTime, endTime))
                     .query(query)
                     .size(Math.min(Math.max(limit, 1), props.getMaxResultWindow()))
                     .from(Math.max(offset, 0))
                     .sort(so -> so.field(f -> f.field("log_time").order(SortOrder.Desc)));
+            if (content != null && !content.trim().isEmpty()) {
+                req.highlight(h -> h
+                        .fields("message", f -> f.preTags("<mark class=\"log-hl\">").postTags("</mark>"))
+                        .requireFieldMatch(false));
+            }
             SearchResponse<Map> resp = client.search(req.build(), Map.class);
             for (org.opensearch.client.opensearch.core.search.Hit<Map> h : resp.hits().hits()) {
                 LogDTO dto = support.docToLog(h.source());
                 if (dto != null) {
+                    if (content != null && !content.trim().isEmpty()) {
+                        Map<String, List<String>> hl = h.highlight();
+                        if (hl != null && hl.get("message") != null && !hl.get("message").isEmpty()) {
+                            dto.setHighlightedMessage(hl.get("message").get(0));
+                        }
+                    }
                     logs.add(dto);
                 }
             }
@@ -109,9 +136,9 @@ public class OpenSearchLogStorage implements LogStorage {
     }
 
     @Override
-    public long countLogs(long startTime, long endTime, String service, String level, String traceId) {
+    public long countLogs(long startTime, long endTime, String service, String level, String traceId, String content) {
         try {
-            Query query = buildLogQuery(startTime, endTime, service, level, traceId);
+            Query query = buildLogQuery(startTime, endTime, service, level, traceId, content);
             return client.count(CountRequest.of(c ->
                     c.index(support.logIndices(startTime, endTime)).query(query))).count();
         } catch (OpenSearchException e) {

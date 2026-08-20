@@ -19,6 +19,10 @@ public class LogDTO implements Serializable {
     private String thread;
     private String logger;
     private String message;
+
+    /** 前端高亮展示的 message 片段（命中关键词用 <mark> 包裹），无高亮时为 null */
+    private String highlightedMessage;
+
     private String stackTrace;
 
     public LogDTO() {
@@ -117,6 +121,14 @@ public class LogDTO implements Serializable {
 
     public void setMessage(String message) {
         this.message = message;
+    }
+
+    public String getHighlightedMessage() {
+        return highlightedMessage;
+    }
+
+    public void setHighlightedMessage(String highlightedMessage) {
+        this.highlightedMessage = highlightedMessage;
     }
 
     public String getStackTrace() {

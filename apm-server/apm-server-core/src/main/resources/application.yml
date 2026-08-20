@@ -20,7 +20,7 @@ apm:
   receiver:
     grpc-port: 5299
   storage:
-    type: h2   # 可选：h2 | mysql
+    type: opensearch   # 可选：h2 | mysql | opensearch
   diagnose:
     enabled: true
     base-url: http://127.0.0.1:8563

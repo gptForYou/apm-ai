@@ -87,6 +87,10 @@ public class OpenSearchTraceStorage implements TraceStorage {
         Map<String, List<SpanDTO>> byTrace = new LinkedHashMap<>();
         List<BulkOperation> ops = new ArrayList<>();
         for (SpanDTO s : spans) {
+            if ((serviceName != null && !serviceName.isEmpty())
+                    && (s.getServiceName() == null || s.getServiceName().isEmpty())) {
+                s.setServiceName(serviceName);
+            }
             byTrace.computeIfAbsent(s.getTraceId() == null ? "" : s.getTraceId(), k -> new ArrayList<>()).add(s);
             String spanId = s.getTraceId() + "|" + s.getSpanId();
             Map<String, Object> doc = support.spanToDoc(s);
@@ -296,14 +300,15 @@ public class OpenSearchTraceStorage implements TraceStorage {
     @Override
     public TraceDTO getTrace(String traceId) {
         List<SpanDTO> spans = new ArrayList<>();
+        String serviceName = null;
+        String serviceInstance = null;
         try {
-            List<Query> must = new ArrayList<>();
-            must.add(Query.of(q -> q.term(t -> t.field("doc_type")
-                    .value(FieldValue.of(OpenSearchSupport.DOC_TYPE_SPAN)))));
-            must.add(Query.of(q -> q.term(t -> t.field("trace_id").value(FieldValue.of(traceId)))));
             SearchRequest.Builder req = new SearchRequest.Builder();
             req.index(props.traceIndex())
-                    .query(Query.of(q -> q.bool(b -> b.must(must))))
+                    .query(Query.of(q -> q.bool(b -> b.must(
+                            Query.of(qt -> qt.term(t -> t.field("doc_type")
+                                    .value(FieldValue.of(OpenSearchSupport.DOC_TYPE_SPAN)))),
+                            Query.of(qt -> qt.term(t -> t.field("trace_id").value(FieldValue.of(traceId))))))))
                     .size(10000)
                     .sort(so -> so.field(f -> f.field("start_time").order(SortOrder.Asc)));
             SearchResponse<Map> resp = client.search(req.build(), Map.class);
@@ -311,6 +316,27 @@ public class OpenSearchTraceStorage implements TraceStorage {
                 SpanDTO span = support.docToSpan(h.source());
                 if (span != null) {
                     spans.add(span);
+                }
+            }
+            if (spans.isEmpty()) {
+                return null;
+            }
+            // 子 span（DATABASE/LOCAL）等可能不带 service_name，改从 trace 文档兜底取服务标识
+            SearchRequest.Builder trReq = new SearchRequest.Builder();
+            trReq.index(props.traceIndex())
+                    .query(Query.of(q -> q.bool(b -> b.must(
+                            Query.of(qt -> qt.term(t -> t.field("doc_type")
+                                    .value(FieldValue.of(OpenSearchSupport.DOC_TYPE_TRACE)))),
+                            Query.of(qt -> qt.term(t -> t.field("trace_id").value(FieldValue.of(traceId))))))))
+                    .size(1);
+            SearchResponse<Map> trResp = client.search(trReq.build(), Map.class);
+            for (org.opensearch.client.opensearch.core.search.Hit<Map> h : trResp.hits().hits()) {
+                Map<String, Object> src = h.source();
+                if (src != null && serviceName == null) {
+                    serviceName = str(src.get("service_name"));
+                }
+                if (src != null && serviceInstance == null) {
+                    serviceInstance = str(src.get("service_instance"));
                 }
             }
         } catch (OpenSearchException e) {
@@ -336,7 +362,8 @@ public class OpenSearchTraceStorage implements TraceStorage {
         long start = minS == Long.MAX_VALUE ? 0 : minS;
         return TraceDTO.builder()
                 .traceId(traceId)
-                .serviceName(spans.get(0).getServiceName())
+                .serviceName(serviceName)
+                .serviceInstance(serviceInstance)
                 .startTime(start)
                 .duration(Math.max(0, maxE - start))
                 .error(err)
@@ -344,7 +371,7 @@ public class OpenSearchTraceStorage implements TraceStorage {
                 .build();
     }
 
-    private List<SpanDTO> orderByTree(List<SpanDTO> spans) {
+	private List<SpanDTO> orderByTree(List<SpanDTO> spans) {
         Map<String, SpanDTO> byId = new HashMap<>();
         Map<String, List<SpanDTO>> byParent = new HashMap<>();
         for (SpanDTO s : spans) {
