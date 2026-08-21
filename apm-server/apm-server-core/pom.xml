@@ -65,6 +65,12 @@
             <groupId>com.google.guava</groupId>
             <artifactId>guava</artifactId>
         </dependency>
+
+        <!-- AI Engine (optional, activated by apm.ai.enabled=true) -->
+        <dependency>
+            <groupId>com.apm</groupId>
+            <artifactId>apm-server-ai</artifactId>
+        </dependency>
     </dependencies>
 
     <profiles>

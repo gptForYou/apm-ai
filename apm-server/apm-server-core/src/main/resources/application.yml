@@ -37,6 +37,23 @@ apm:
     #   targets:
     #     demo-app: http://127.0.0.1:8563
     #     module-mng: http://192.168.1.10:8563
+  ai:
+    enabled: true
+    llm:
+      endpoint: https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions
+      apiKey: YOUR_API_KEY
+      model: qwen-plus
+      timeoutMs: 60000
+      maxTokens: 2048
+      temperature: 0.3
+    cache:
+      enabled: true
+      maxEntries: 200
+      ttlMinutes: 30
+    analysis:
+      maxLogsPerRequest: 50
+      windowMs: 3600000    # 默认分析最近 1 小时
+      minErrorCount: 3
 
 mybatis-plus:
   mapper-locations: classpath*:mapper/*.xml

@@ -187,7 +187,7 @@ apm-parent/                          ← 父 POM（依赖 BOM + 插件管理）
 
 #### Phase 3：Metrics + Log 采集（3~4 周）✅
 
-JVM 指标采集（JMX）✅、服务端指标聚合、Log4j2 Appender 注入 traceId ✅、日志-链路关联 ✅、**日志存储切换 OpenSearch ✅**、UI 指标面板 ✅ 与日志查询 ✅。
+JVM 指标采集（JMX）✅、服务端指标聚合、Log4j2 Appender 注入 traceId ✅、日志-链路关联 ✅、**日志存储切换 OpenSearch ✅**、UI 指标面板 ✅ 与日志查询 ✅。**日志内容模糊搜索 + 高亮 ✅**、**拓扑图 service_name 修复 ✅**、**JVM 磁盘/网络吞吐跨平台采集 ✅**。
 
 交付物：Trace + Metrics + Log 三支柱可观测能力（核心能力已具备）。
 
@@ -218,13 +218,13 @@ Agent 性能优化、OAP 集群化、数据 TTL / 降采样、多租户、开放
 ```
 Week 1-3    ████ Phase 1: 骨架 + 最小链路          ✅ 已完成
 Week 4-7    ████████ Phase 2: 插件体系 + Trace 完善  ✅ 已完成
-Week 8-11   ████████ Phase 3: Metrics + Log          ✅ 已完成（OpenSearch 存储切换已落地）
+Week 8-11   ████████ Phase 3: Metrics + Log          ✅ 已完成（含日志内容查询/高亮、拓扑修复、磁盘网络吞吐）
 Week 12-16  ██████████ Phase 4: AI 智能分析          ⬜ 待启动
 Week 17-19  ██████ Phase 5: 告警引擎                ⬜ 待启动
 Week 20+    ──────── Phase 6: 生产加固(持续)        ⬜ 待启动
 ```
 
-原计划约 5 个月（1 人全职），Phase 1~3 已实际落地（含 OpenSearch 存储切换）；Phase 4（AI）与 Phase 5（告警）待启动。
+原计划约 5 个月（1 人全职），Phase 1~3 已实际落地（含 OpenSearch 存储切换 + 本次日志内容查询/高亮、拓扑 service_name 修复、磁盘网络吞吐跨平台采集、默认存储切换 opensearch 等）；Phase 4（AI）与 Phase 5（告警）待启动。
 
 ### 2.5 测试策略
 
@@ -359,8 +359,9 @@ HttpClient 插件在 HTTP 请求头注入 `X-APM-TraceId` / `X-APM-SpanId` / `X-
 
 ### 3.5 JVM 指标监控
 
-- `plugin-jvm-metrics` 采集 JVM 指标，`MetricReceiverService` 接收，`JvmMetricStorage`（H2/MySQL）存储；
-- UI「JVM 指标」页（`JvmMetrics.vue`）展示堆内存 / 线程 / GC / CPU 等时序曲线。
+- `plugin-jvm-metrics` 采集 JVM 指标，`MetricReceiverService` 接收，`JvmMetricStorage`（H2/MySQL/OpenSearch）存储；
+- UI「JVM 指标」页（`JvmMetrics.vue`）展示堆内存 / 线程 / GC / CPU / **磁盘使用率/读写吞吐** / **网络收发吞吐** 时序曲线；
+- 磁盘/网络吞吐按 OS 分派：Linux 读 `/proc/diskstats` + `/proc/net/dev`；**macOS** 调用 `netstat -ib`（网络收发字节累计差值）+ `iostat -d -I`（磁盘窗口增量），Windows 下自动跳过。
 
 ### 3.6 存储层（已落地 H2 / MySQL / OpenSearch）
 
@@ -369,7 +370,7 @@ HttpClient 插件在 HTTP 请求头注入 `X-APM-TraceId` / `X-APM-SpanId` / `X-
 | `storage-spi` | Trace / Log / JvmMetric 三组接口 + MyBatis 抽象基类 | ✅ |
 | `storage-h2` | 内嵌 H2，All-in-One 默认（零配置） | ✅ |
 | `storage-mysql` | MySQL 8.0，`apm.storage.type=mysql` 一键切换 | ✅ |
-| `storage-opensearch` | OpenSearch：Trace/Log/JVM 指标统一存储 + BM25 全文检索，AI RAG 底座 | ✅ 已落地 |
+| `storage-opensearch` | OpenSearch：Trace/Log/JVM 指标统一存储 + BM25 全文检索，AI RAG 底座 | ✅ 已落地（**默认存储**） |
 | `storage-clickhouse` | 时序聚合（指标） | ⬜ 预留 |
 
 > 已知限制：H2 为**内存库，服务重启即清空** Trace / 日志 / 指标 / 诊断记录；生产请切换 MySQL 或 OpenSearch。
@@ -377,9 +378,11 @@ HttpClient 插件在 HTTP 请求头注入 `X-APM-TraceId` / `X-APM-SpanId` / `X-
 
 ### 3.6.1 OpenSearch 存储（已落地 ✅）
 
-- **配置**：`apm.storage.type=opensearch` 即切换**全部**数据（Trace/Log/JVM 指标 → OpenSearch 索引）；`apm.storage.opensearch.uris=http://localhost:9200`（可多节点，支持基本认证）。
+- **配置**：`apm.storage.type=opensearch` 即切换**全部**数据（Trace/Log/JVM 指标 → OpenSearch 索引）；`apm.storage.opensearch.uris=http://localhost:9200`（可多节点，支持基本认证）。**默认存储已切换为 opensearch**（`application.yml` 默认 `type: opensearch`）。
 - **接入**：`storage-opensearch` 模块同时实现 `TraceStorage` / `LogStorage` / `JvmMetricStorage` 三组接口，使用官方 **`opensearch-java`** 客户端。**构建/运行**：代码统一按 Java 8 编译；opensearch 模块默认不参与 reactor（opensearch-java 需 JDK 11+，与 agent 的 JDK8 tools.jar 依赖冲突），以 `-Dapm.opensearch=true` profile 单独构建；server 用 **JDK 11+/21 启动**（本机 `jdk21.0.2`），agent 仍挂 JDK 8 业务应用。
 - **索引设计**（已实现）：`apm-trace`（span + trace 聚合双文档，painless 脚本跨批幂等合并）/ `apm-log-YYYY.MM.dd`（按天滚动，含索引模板）/ `apm-metric`；`service_name` / `log_level` / `trace_id` / `log_time` 为 keyword/range 过滤字段，`message` 全文（BM25）；预留 `message_embedding`（`knn_vector`）供后续向量检索。
+- **span service_name 兜底**：`saveSpans` 写入时用上报的 `serviceName` 参数填充 span 文档缺失的 `service_name` 字段，解决拓扑分析与 trace 查询的源节点缺失问题。
+- **日志内容模糊搜索 + 高亮**：`LogStorage` SPI 新增 `content` 参数（默认方法，不破坏 H2/MySQL 实现），OpenSearch 实现用 `match_phrase` 全文检索 + `highlight` 高亮，命中片段写入 `LogDTO.highlightedMessage`，前端用 `<mark>` 标签渲染高亮。
 - **AI 对接（Phase 4）**：初版 **BM25** 全文检索命中日志/错误聚类 → 上下文喂给 LLM 归因/根因；向量 Hybrid Search 为增强项（embedding 可用外部 API 或 OpenSearch ML Commons，不依赖本地 Ollama）。
 
 ### 3.7 服务端 REST API
@@ -389,7 +392,7 @@ HttpClient 插件在 HTTP 请求头注入 `X-APM-TraceId` / `X-APM-SpanId` / `X-
 | `GET /api/traces?service=&start=&end=&traceId=&endpoint=&status=error\|ok&minDuration=&maxDuration=&sort=&order=&limit=&offset=` | Trace 列表（多条件过滤，start/end 为 epoch 毫秒） |
 | `GET /api/traces/{traceId}` | 单条 Trace 详情（含全部 Span） |
 | `GET /api/topology?duration=` | 服务拓扑（时间窗口，默认 1 小时） |
-| `GET /api/logs?start=&end=&level=&traceId=&limit=&offset=` | 日志查询（级别过滤 + TraceId 关联） |
+| `GET /api/logs?start=&end=&level=&traceId=&content=&limit=&offset=` | 日志查询（级别过滤 + TraceId 关联 + **内容模糊搜索 + 高亮**） |
 | `GET /api/database` | 数据库 SQL 监控 |
 | `GET /api/metrics` | JVM 指标 |
 | `POST /api/diagnose` / `GET /api/diagnose` / `GET /api/diagnose/{id}` | Arthas 诊断（详见第四节） |
@@ -401,7 +404,7 @@ HttpClient 插件在 HTTP 请求头注入 `X-APM-TraceId` / `X-APM-SpanId` / `X-
 | `/` | TraceList | 链路列表（搜索卡片、多条件过滤、耗时按阈值绿/橙/红、状态圆点） |
 | `/trace/:traceId` | TraceDetail | 链路详情 + 瀑布图（Span 详情弹窗：元信息/标签/异常，SQL 复制） |
 | `/topology` | Topology | 服务拓扑图（ECharts 力导向，含 REDIS 节点） |
-| `/logs` | LogQuery | 日志查询（级别圆点、ERR/WARN 着色） |
+| `/logs` | LogQuery | 日志查询（级别圆点、ERR/WARN 着色、**内容模糊搜索 + 高亮**） |
 | `/database` | Database | 数据库 SQL 监控 |
 | `/jvm` | JvmMetrics | JVM 指标曲线 |
 | `/diagnose` | Diagnose | Arthas 诊断记录 / 手动触发 / 重跑 / 自动刷新 |

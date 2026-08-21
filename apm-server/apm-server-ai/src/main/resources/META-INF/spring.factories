@@ -1,0 +1,3 @@
+org.springframework.boot.autoconfigure.EnableAutoConfiguration=\
+com.apm.server.ai.AiConfig,\
+com.apm.server.ai.AiProperties

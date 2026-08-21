@@ -32,6 +32,11 @@ const routes = [
     component: () => import('../views/Diagnose.vue')
   },
   {
+    path: '/ai',
+    name: 'AiAnalysis',
+    component: () => import('../views/AiAnalysis.vue')
+  },
+  {
     path: '/trace/:traceId',
     name: 'TraceDetail',
     component: () => import('../views/TraceDetail.vue')

@@ -47,6 +47,10 @@
               <i class="fas fa-bolt menu-icon"></i>
               <span>Arthas 诊断</span>
             </a-menu-item>
+            <a-menu-item key="ai">
+              <i class="fas fa-brain menu-icon"></i>
+              <span>AI 分析</span>
+            </a-menu-item>
           </a-menu>
         </a-layout-sider>
         <a-layout-content class="app-content">
@@ -114,6 +118,7 @@ const selectedKeys = computed(() => {
   if (route.name === 'Database') return ['database']
   if (route.name === 'JvmMetrics') return ['jvm']
   if (route.name === 'Diagnose') return ['diagnose']
+  if (route.name === 'AiAnalysis') return ['ai']
   return ['traces']
 })
 
@@ -128,6 +133,8 @@ const onMenuClick = ({ key }) => {
     router.push('/jvm')
   } else if (key === 'diagnose') {
     router.push('/diagnose')
+  } else if (key === 'ai') {
+    router.push('/ai')
   } else {
     router.push('/')
   }

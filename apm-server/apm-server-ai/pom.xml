@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.apm</groupId>
+        <artifactId>apm-server</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>apm-server-ai</artifactId>
+    <name>APM Server AI</name>
+    <description>AI-powered log analysis: LLM integration, conversational query, root cause analysis</description>
+
+    <dependencies>
+        <!-- Internal -->
+        <dependency>
+            <groupId>com.apm</groupId>
+            <artifactId>apm-common</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.apm</groupId>
+            <artifactId>storage-spi</artifactId>
+        </dependency>
+
+        <!-- Spring Boot -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+
+        <!-- Jackson (JSON) — already transitive via spring-boot-starter-web -->
+    </dependencies>
+
+    <build>
+        <plugins>
+            <!-- 作为库模块由 apm-all-in-one 统一打包，跳过 repackage -->
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+                <configuration>
+                    <skip>true</skip>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>
