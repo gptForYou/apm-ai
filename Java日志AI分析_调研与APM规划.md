@@ -191,17 +191,18 @@ JVM 指标采集（JMX）✅、服务端指标聚合、Log4j2 Appender 注入 tr
 
 交付物：Trace + Metrics + Log 三支柱可观测能力（核心能力已具备）。
 
-#### Phase 4：AI 智能分析（4~5 周）⬜ 待启动
+#### Phase 4：AI 智能分析（4~5 周）✅ 基本完成
 
 > 检索底座：**OpenSearch**。初版用 **BM25 全文检索**（不依赖本地 Ollama / embedding），先完成日志检索与 AI 上下文取数；向量检索（k-NN Hybrid Search）列为 Phase 4 增强项。
 
-| 能力 | 实现 |
-|------|------|
-| 日志异常 AI 分析 | 错误日志聚类 → 大模型生成归因 + 修复建议 |
-| AI 告警 + 根因定位 | Isolation Forest / Prophet 异常识别 + 上下游 Trace 关联 |
-| AI 对话式查询 | LLM + RAG（OpenSearch 向量化历史日志/Trace），自然语言 → 结构化查询 |
-| Prompt 工程 | 系统 Prompt 模板：日志分析 / 根因推理 / 查询翻译 |
-| AI 结果缓存 | 相似模式缓存响应，降本 |
+| 能力 | 实现 | 状态 |
+|------|------|------|
+| 日志异常 AI 分析 | 错误日志聚类 → 大模型生成归因 + 修复建议 | ✅ |
+| AI 对话式查询 | LLM 翻译自然语言 → 结构化查询（traces/logs/database/topology/diagnose） | ✅ |
+| Prompt 工程 | 系统 Prompt 模板：日志分析 / 查询翻译（含服务名自动补全） | ✅ |
+| AI 结果缓存 | LRU 内存缓存（跳过重复 LLM 调用，数据每次重新执行） | ✅ |
+| AI 告警 + 根因定位 | Isolation Forest / Prophet 异常识别 + 上下游 Trace 关联 | ⬜ 预留 |
+| 向量检索增强 | OpenSearch k-NN + Hybrid Search（embedding） | ⬜ 预留 |
 
 交付物：三大 AI 能力上线。
 
@@ -219,12 +220,12 @@ Agent 性能优化、OAP 集群化、数据 TTL / 降采样、多租户、开放
 Week 1-3    ████ Phase 1: 骨架 + 最小链路          ✅ 已完成
 Week 4-7    ████████ Phase 2: 插件体系 + Trace 完善  ✅ 已完成
 Week 8-11   ████████ Phase 3: Metrics + Log          ✅ 已完成（含日志内容查询/高亮、拓扑修复、磁盘网络吞吐）
-Week 12-16  ██████████ Phase 4: AI 智能分析          ⬜ 待启动
+Week 12-16  ██████████ Phase 4: AI 智能分析          ✅ 基本完成（BM25+LLM 归因/对话查询/缓存；告警+向量检索预留）
 Week 17-19  ██████ Phase 5: 告警引擎                ⬜ 待启动
 Week 20+    ──────── Phase 6: 生产加固(持续)        ⬜ 待启动
 ```
 
-原计划约 5 个月（1 人全职），Phase 1~3 已实际落地（含 OpenSearch 存储切换 + 本次日志内容查询/高亮、拓扑 service_name 修复、磁盘网络吞吐跨平台采集、默认存储切换 opensearch 等）；Phase 4（AI）与 Phase 5（告警）待启动。
+原计划约 5 个月（1 人全职），Phase 1~4 已实际落地；Phase 5（告警）与 Phase 6（生产加固）待启动。
 
 ### 2.5 测试策略
 
@@ -325,10 +326,10 @@ OAP 端：标准 Spring Boot `application.yml`，涵盖 receiver 端口（gRPC :
 |------|------|------|
 | Phase 1 | 骨架 + 最小链路（Agent → gRPC → H2 → UI） | ✅ 完成 |
 | Phase 2 | 插件体系（10 插件）+ 跨进程传播 + 拓扑 | ✅ 完成 |
-| Phase 3 | JVM 指标 + 日志采集关联 + UI（数据库/JVM/日志）+ OpenSearch 存储 | ✅ 完成（ClickHouse 未做） |
-| Phase 4 | AI 智能分析（OpenSearch BM25 + LLM） | ⬜ 待启动 |
+| Phase 3 | JVM 指标 + 日志采集关联 + UI（数据库/JVM/日志）+ OpenSearch 存储 | ✅ 完成 |
+| Phase 4 | AI 智能分析（BM25 日志归因 + LLM 对话查询 + 缓存） | ✅ 基本完成（告警+向量检索预留） |
 | Phase 5 | 告警引擎 | ⬜ 待启动 |
-| 附加 | Arthas 在线深度诊断（详见第四节） | ✅ 完成 |
+| 附加 | Arthas 在线深度诊断 | ✅ 完成 |
 
 ### 3.2 Agent 插件体系（10 个已落地）
 
@@ -431,9 +432,8 @@ JDK 8 / Spring Boot 2.7.18，挂载 agent 演示埋点，接口分组：
 
 ### 3.11 待推进事项
 
-- **Phase 4：AI 智能分析**（日志归因 / 根因定位 / 对话式查询，基于 OpenSearch BM25 + LLM）⬜；
+- **Phase 4 增强**：AI 告警 + 根因定位（Isolation Forest / Prophet 异常识别 + 上下游 Trace 关联）⬜；向量检索增强（OpenSearch k-NN + Hybrid Search）⬜；
 - **Phase 5：告警引擎**（规则 + Webhook/钉钉/邮件通道）⬜；
-- **向量检索增强**：OpenSearch k-NN + Hybrid Search（embedding 可用外部 API 或 ML Commons）⬜；
 - **Arthas MCP 联动**：对接 Phase 4，由 LLM 自动发起诊断并总结根因（P5 预留）；
 - ClickHouse 指标存储、Redis 缓存接入、跨进程 MQ 传播、MyBatis/Druid/RocketMQ/Logback 插件。
 
