@@ -51,6 +51,11 @@
               <i class="fas fa-brain menu-icon"></i>
               <span>AI 分析</span>
             </a-menu-item>
+            <a-menu-divider style="margin: 4px 0; border-color: #21262d" />
+            <a-menu-item key="settings">
+              <i class="fas fa-cog menu-icon"></i>
+              <span>系统设置</span>
+            </a-menu-item>
           </a-menu>
         </a-layout-sider>
         <a-layout-content class="app-content">
@@ -119,6 +124,7 @@ const selectedKeys = computed(() => {
   if (route.name === 'JvmMetrics') return ['jvm']
   if (route.name === 'Diagnose') return ['diagnose']
   if (route.name === 'AiAnalysis') return ['ai']
+  if (route.name === 'SystemSettings') return ['settings']
   return ['traces']
 })
 
@@ -135,6 +141,8 @@ const onMenuClick = ({ key }) => {
     router.push('/diagnose')
   } else if (key === 'ai') {
     router.push('/ai')
+  } else if (key === 'settings') {
+    router.push('/settings')
   } else {
     router.push('/')
   }
