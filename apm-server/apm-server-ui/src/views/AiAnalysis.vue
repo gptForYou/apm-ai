@@ -273,40 +273,27 @@
         </a-descriptions>
 
         <h4 style="margin-bottom: 8px; color: #e6edf3">
-          <i class="fas fa-stream" style="margin-right: 6px; color: #00d2ff"></i>Span 列表（{{ traceData.spans ? traceData.spans.length : 0 }}）
+          <i class="fas fa-stream" style="margin-right: 6px; color: #00d2ff"></i>Span 树（{{ traceData.spans ? traceData.spans.length : 0 }}）
         </h4>
-        <a-table
-          :dataSource="traceData.spans || []"
-          :columns="spanColumns"
-          :pagination="false"
-          size="small"
-          rowKey="spanId"
-          :scroll="{ y: 400 }"
-        >
-          <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'spanType'">
-              <a-tag :color="spanTagColor(record)">{{ record.spanType }}</a-tag>
-            </template>
-            <template v-if="column.key === 'operationName'">
-              <span class="log-msg">{{ record.operationName }}</span>
-            </template>
-            <template v-if="column.key === 'duration'">
-              <span :style="{ color: (record.endTime - record.startTime) > 1000 ? '#ff5252' : '#8b949e' }">
-                {{ record.endTime - record.startTime }}ms
-              </span>
-            </template>
-            <template v-if="column.key === 'error'">
-              <a-tag v-if="record.error" color="red">异常</a-tag>
-              <span v-else style="color: #484f58">-</span>
-            </template>
-            <template v-if="column.key === 'tags'">
-              <a-tooltip v-if="record.tags && Object.keys(record.tags).length" :title="formatTags(record.tags)">
-                <i class="fas fa-tags" style="color: #8b949e; cursor: pointer"></i>
-              </a-tooltip>
-              <span v-else style="color: #484f58">-</span>
-            </template>
+        <a-tree :tree-data="traceTreeData" default-expand-all :block-node="true">
+          <template #title="{ span }">
+            <div class="span-node-row" :class="{ 'span-node-error': span.error }">
+              <span class="span-type-bar" :style="{ backgroundColor: spanBarColor(span) }"></span>
+              <a-tag :color="spanTagColor(span)" size="small" class="span-type-tag">{{ span.spanType }}</a-tag>
+              <span class="span-op-name" :class="{ 'span-op-error': span.error }">{{ span.operationName }}</span>
+              <a-tag v-if="span.error" color="red" size="small">异常</a-tag>
+              <span class="span-duration" :style="spanDurStyle(span)">{{ span.endTime - span.startTime }}ms</span>
+            </div>
           </template>
-        </a-table>
+        </a-tree>
+        <div style="margin-top: 12px; display: flex; gap: 16px; flex-wrap: wrap; color: #8b949e; font-size: 12px;">
+          <span><span class="legend-bar" style="background:#1890ff"></span>入口 (ENTRY)</span>
+          <span><span class="legend-bar" style="background:#52c41a"></span>本地 (LOCAL)</span>
+          <span><span class="legend-bar" style="background:#fa8c16"></span>数据库 (DATABASE)</span>
+          <span><span class="legend-bar" style="background:#13c2c2"></span>缓存 (CACHE)</span>
+          <span><span class="legend-bar" style="background:#722ed1"></span>HTTP</span>
+          <span><span class="legend-bar" style="background:#ff4d4f"></span>异常</span>
+        </div>
       </template>
     </a-modal>
   </div>
@@ -397,27 +384,53 @@ const truncate = (s, n) => s && s.length > n ? s.substring(0, n) + '...' : s
 const traceModalVisible = ref(false)
 const traceLoading = ref(false)
 const traceData = ref(null)
-const spanColumns = [
-  { title: '类型', key: 'spanType', dataIndex: 'spanType', width: 100, align: 'center' },
-  { title: '操作', key: 'operationName', dataIndex: 'operationName', ellipsis: true },
-  { title: '耗时', key: 'duration', width: 90, align: 'center' },
-  { title: '状态', key: 'error', width: 60, align: 'center' },
-  { title: '标签', key: 'tags', width: 50, align: 'center' }
-]
+
+const traceTreeData = computed(() => {
+  if (!traceData.value || !traceData.value.spans) return []
+  const spans = [...traceData.value.spans].sort((a, b) => a.startTime - b.startTime)
+  const byId = new Map()
+  const nodes = new Map()
+  for (const s of spans) {
+    nodes.set(s.spanId, { key: s.spanId, span: s, children: [] })
+    byId.set(s.spanId, s)
+  }
+  const roots = []
+  for (const s of spans) {
+    const node = nodes.get(s.spanId)
+    const pid = s.parentSpanId
+    const parent = pid && byId.has(pid) ? nodes.get(pid) : null
+    if (parent) parent.children.push(node)
+    else roots.push(node)
+  }
+  return roots
+})
 
 const spanTagColor = (span) => {
-  const layer = (span.spanLayer || '').toUpperCase()
   if (span.error) return 'red'
-  if (layer === 'ENTRY') return 'blue'
+  const layer = (span.spanLayer || '').toUpperCase()
   if (layer === 'DATABASE') return 'orange'
   if (layer === 'CACHE') return 'cyan'
+  if (span.spanType === 'ENTRY') return 'blue'
   if (span.spanType === 'EXIT') return 'purple'
   return 'green'
 }
 
-const formatTags = (tags) => {
-  if (!tags) return ''
-  return Object.entries(tags).map(([k, v]) => `${k}: ${v}`).join('\n')
+const spanBarColor = (span) => {
+  if (span.error) return '#ff4d4f'
+  const layer = (span.spanLayer || '').toUpperCase()
+  if (layer === 'DATABASE') return '#fa8c16'
+  if (layer === 'CACHE') return '#13c2c2'
+  if (span.spanType === 'ENTRY') return '#1890ff'
+  if (span.spanType === 'EXIT') return '#722ed1'
+  return '#52c41a'
+}
+
+const spanDurStyle = (span) => {
+  if (span.error) return { color: '#ff5252', fontWeight: 600 }
+  const dur = span.endTime - span.startTime
+  if (dur >= 200) return { color: '#ff5252', fontWeight: 600 }
+  if (dur >= 50) return { color: '#ffb74d', fontWeight: 600 }
+  return { color: '#8b949e' }
 }
 
 async function showTrace(traceId) {
@@ -604,5 +617,32 @@ onMounted(async () => {
 .trace-btn {
   padding: 0 4px;
   font-size: 12px;
+}
+.span-node-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 2px 0;
+}
+.span-node-error { background: rgba(255,77,79,0.08); border-radius: 4px; }
+.span-type-bar { width: 3px; height: 16px; border-radius: 2px; flex-shrink: 0; }
+.span-op-name {
+  font-size: 12px;
+  color: #7ee787;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.span-op-error { color: #ff5252; }
+.span-duration { font-size: 12px; font-weight: 600; flex-shrink: 0; }
+.legend-bar {
+  display: inline-block;
+  width: 10px; height: 10px;
+  border-radius: 2px;
+  margin-right: 4px;
+  vertical-align: middle;
 }
 </style>
