@@ -72,7 +72,9 @@
                 </a-tooltip>
               </template>
               <template v-if="column.key === 'traceId'">
-                <a v-if="record.traceId" @click="goTrace(record.traceId)" class="trace-link">{{ truncate(record.traceId, 16) }}</a>
+                <a-button v-if="record.traceId" type="link" size="small" @click="showTrace(record.traceId)" class="trace-btn">
+                  <i class="fas fa-project-diagram" style="margin-right: 4px"></i>Trace
+                </a-button>
                 <span v-else style="color: #484f58">-</span>
               </template>
               <template v-if="column.key === 'stackTrace'">
@@ -91,11 +93,6 @@
                   <a-tooltip title="AI 修复建议">
                     <a-button type="link" size="small" @click="fixSingle(record)" :loading="record._fixing">
                       <i class="fas fa-wrench" style="color: #00e676"></i>
-                    </a-button>
-                  </a-tooltip>
-                  <a-tooltip title="查看链路">
-                    <a-button type="link" size="small" @click="goTrace(record.traceId)" :disabled="!record.traceId">
-                      <i class="fas fa-link" style="color: #8b949e"></i>
                     </a-button>
                   </a-tooltip>
                 </a-space>
@@ -259,6 +256,59 @@
         </a-card>
       </a-tab-pane>
     </a-tabs>
+
+    <!-- Trace 详情弹框 -->
+    <a-modal v-model:open="traceModalVisible" title="链路详情" :width="900" :footer="false" :bodyStyle="{ padding: '16px', maxHeight: '70vh', overflow: 'auto' }">
+      <a-spin v-if="traceLoading" style="display: block; margin: 40px auto" />
+      <template v-else-if="traceData">
+        <a-descriptions :column="2" bordered size="small" style="margin-bottom: 16px">
+          <a-descriptions-item label="Trace ID">
+            <span class="log-msg">{{ traceData.traceId }}</span>
+          </a-descriptions-item>
+          <a-descriptions-item label="服务">{{ traceData.serviceName || '-' }}</a-descriptions-item>
+          <a-descriptions-item label="总耗时">{{ traceData.duration }}ms</a-descriptions-item>
+          <a-descriptions-item label="状态">
+            <a-tag :color="traceData.error ? 'red' : 'green'">{{ traceData.error ? 'ERROR' : 'OK' }}</a-tag>
+          </a-descriptions-item>
+        </a-descriptions>
+
+        <h4 style="margin-bottom: 8px; color: #e6edf3">
+          <i class="fas fa-stream" style="margin-right: 6px; color: #00d2ff"></i>Span 列表（{{ traceData.spans ? traceData.spans.length : 0 }}）
+        </h4>
+        <a-table
+          :dataSource="traceData.spans || []"
+          :columns="spanColumns"
+          :pagination="false"
+          size="small"
+          rowKey="spanId"
+          :scroll="{ y: 400 }"
+        >
+          <template #bodyCell="{ column, record }">
+            <template v-if="column.key === 'spanType'">
+              <a-tag :color="spanTagColor(record)">{{ record.spanType }}</a-tag>
+            </template>
+            <template v-if="column.key === 'operationName'">
+              <span class="log-msg">{{ record.operationName }}</span>
+            </template>
+            <template v-if="column.key === 'duration'">
+              <span :style="{ color: (record.endTime - record.startTime) > 1000 ? '#ff5252' : '#8b949e' }">
+                {{ record.endTime - record.startTime }}ms
+              </span>
+            </template>
+            <template v-if="column.key === 'error'">
+              <a-tag v-if="record.error" color="red">异常</a-tag>
+              <span v-else style="color: #484f58">-</span>
+            </template>
+            <template v-if="column.key === 'tags'">
+              <a-tooltip v-if="record.tags && Object.keys(record.tags).length" :title="formatTags(record.tags)">
+                <i class="fas fa-tags" style="color: #8b949e; cursor: pointer"></i>
+              </a-tooltip>
+              <span v-else style="color: #484f58">-</span>
+            </template>
+          </template>
+        </a-table>
+      </template>
+    </a-modal>
   </div>
 </template>
 
@@ -343,9 +393,46 @@ const queryColumns = computed(() => {
 const levelColor = (l) => ({ DEBUG: 'default', INFO: 'green', WARN: 'orange', ERROR: 'red' })[l] || 'default'
 const truncate = (s, n) => s && s.length > n ? s.substring(0, n) + '...' : s
 
-const goTrace = (traceId) => {
+// --- Trace 弹框 ---
+const traceModalVisible = ref(false)
+const traceLoading = ref(false)
+const traceData = ref(null)
+const spanColumns = [
+  { title: '类型', key: 'spanType', dataIndex: 'spanType', width: 100, align: 'center' },
+  { title: '操作', key: 'operationName', dataIndex: 'operationName', ellipsis: true },
+  { title: '耗时', key: 'duration', width: 90, align: 'center' },
+  { title: '状态', key: 'error', width: 60, align: 'center' },
+  { title: '标签', key: 'tags', width: 50, align: 'center' }
+]
+
+const spanTagColor = (span) => {
+  const layer = (span.spanLayer || '').toUpperCase()
+  if (span.error) return 'red'
+  if (layer === 'ENTRY') return 'blue'
+  if (layer === 'DATABASE') return 'orange'
+  if (layer === 'CACHE') return 'cyan'
+  if (span.spanType === 'EXIT') return 'purple'
+  return 'green'
+}
+
+const formatTags = (tags) => {
+  if (!tags) return ''
+  return Object.entries(tags).map(([k, v]) => `${k}: ${v}`).join('\n')
+}
+
+async function showTrace(traceId) {
   if (!traceId) return
-  window.open('/trace/' + traceId, '_blank')
+  traceModalVisible.value = true
+  traceLoading.value = true
+  traceData.value = null
+  try {
+    const res = await axios.get(`/api/traces/${traceId}`)
+    traceData.value = res.data
+  } catch (e) {
+    message.error('加载链路失败: ' + e.message)
+  } finally {
+    traceLoading.value = false
+  }
 }
 
 // ==================== 日志加载 ====================
@@ -514,13 +601,8 @@ onMounted(async () => {
   font-size: 12px;
   color: #8b949e;
 }
-.trace-link {
-  color: #00d2ff;
-  cursor: pointer;
-  font-family: 'SF Mono', 'Consolas', monospace;
+.trace-btn {
+  padding: 0 4px;
   font-size: 12px;
-}
-.trace-link:hover {
-  text-decoration: underline;
 }
 </style>
