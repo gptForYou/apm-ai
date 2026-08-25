@@ -212,7 +212,7 @@ JVM 指标采集（JMX）✅、服务端指标聚合、Log4j2 Appender 注入 tr
 
 #### Phase 6：生产加固 + 扩展（持续）⬜ 待启动
 
-Agent 性能优化、OAP 集群化、数据 TTL / 降采样、多租户、开放 API、插件市场。
+Agent 性能优化、OAP 集群化、多租户、开放 API、插件市场。**数据 TTL** ✅ 已完成（定时清理 Trace/Log/Metric，默认保留 7 天）。
 
 ### 2.4 时间线与实际进度
 

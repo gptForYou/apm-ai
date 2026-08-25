@@ -54,6 +54,10 @@ apm:
       maxLogsPerRequest: 50
       windowMs: 3600000    # 默认分析最近 1 小时
       minErrorCount: 3
+  ttl:
+    enabled: true          # 开启定时数据清理
+    retentionDays: 7       # 保留最近 7 天数据
+    cleanupIntervalHours: 6 # 每 6 小时执行一次清理
 
 mybatis-plus:
   mapper-locations: classpath*:mapper/*.xml

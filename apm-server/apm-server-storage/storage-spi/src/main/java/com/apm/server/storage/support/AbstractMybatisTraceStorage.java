@@ -272,6 +272,15 @@ public abstract class AbstractMybatisTraceStorage implements TraceStorage {
                 traceIdFilter, endpointFilter, err, minDuration, maxDuration);
     }
 
+    @Override
+    public void deleteBefore(long cutoffTime) {
+        int deleted = jdbc.update("DELETE FROM apm_span WHERE start_time < ?", cutoffTime);
+        if (deleted > 0) {
+            org.slf4j.LoggerFactory.getLogger(AbstractMybatisTraceStorage.class)
+                    .info("[Storage] TTL trace cleanup done, deleted {} rows before={}", deleted, cutoffTime);
+        }
+    }
+
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     private Map<String, String> jsonToMap(String json) {

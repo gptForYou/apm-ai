@@ -510,6 +510,20 @@ public class OpenSearchTraceStorage implements TraceStorage {
         support.init();
     }
 
+    @Override
+    public void deleteBefore(long cutoffTime) {
+        try {
+            client.deleteByQuery(d -> d
+                    .index(props.traceIndex())
+                    .query(q -> q.range(r -> r
+                            .field("start_time")
+                            .lt(org.opensearch.client.json.JsonData.of(cutoffTime)))));
+            logger.info("[OpenSearch] TTL trace cleanup done, cutoff={}", cutoffTime);
+        } catch (Exception e) {
+            logger.warn("[OpenSearch] TTL trace cleanup failed: {}", String.valueOf(e.getMessage()));
+        }
+    }
+
     private String str(Object o) {
         return o == null ? null : String.valueOf(o);
     }

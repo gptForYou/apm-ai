@@ -167,6 +167,20 @@ public class OpenSearchJvmMetricStorage implements JvmMetricStorage {
         support.init();
     }
 
+    @Override
+    public void deleteBefore(long cutoffTime) {
+        try {
+            client.deleteByQuery(d -> d
+                    .index(props.metricIndex())
+                    .query(q -> q.range(r -> r
+                            .field("ts")
+                            .lt(org.opensearch.client.json.JsonData.of(cutoffTime)))));
+            logger.info("[OpenSearch] TTL metric cleanup done, cutoff={}", cutoffTime);
+        } catch (Exception e) {
+            logger.warn("[OpenSearch] TTL metric cleanup failed: {}", String.valueOf(e.getMessage()));
+        }
+    }
+
     private static String str(Object o) {
         return o == null ? null : String.valueOf(o);
     }

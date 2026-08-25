@@ -90,4 +90,14 @@ public interface TraceStorage {
      * 查询指定时间窗口内出现过的真实服务名（从 ENTRY span 识别）
      */
     List<String> queryServiceNames(long startTime);
+
+    /**
+     * 删除 cutoffTime 之前的数据（TTL 清理）。
+     * 默认实现为空，存储层按需覆盖。
+     *
+     * @param cutoffTime 截止时间戳（ms），小于此时间的数据将被删除
+     */
+    default void deleteBefore(long cutoffTime) {
+        // 默认空实现，子类按需覆盖
+    }
 }

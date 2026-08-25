@@ -61,4 +61,14 @@ public interface LogStorage {
      * 初始化存储（建表等）
      */
     void init();
+
+    /**
+     * 删除 cutoffTime 之前的数据（TTL 清理）。
+     * 默认实现为空，存储层按需覆盖。
+     *
+     * @param cutoffTime 截止时间戳（ms），小于此时间的数据将被删除
+     */
+    default void deleteBefore(long cutoffTime) {
+        // 默认空实现，子类按需覆盖
+    }
 }

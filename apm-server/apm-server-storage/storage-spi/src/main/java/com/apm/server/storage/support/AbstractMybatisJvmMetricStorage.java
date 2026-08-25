@@ -68,6 +68,15 @@ public abstract class AbstractMybatisJvmMetricStorage implements JvmMetricStorag
     }
 
     @Override
+    public void deleteBefore(long cutoffTime) {
+        int deleted = jdbc.update("DELETE FROM apm_jvm_metric WHERE metric_time < ?", cutoffTime);
+        if (deleted > 0) {
+            org.slf4j.LoggerFactory.getLogger(AbstractMybatisJvmMetricStorage.class)
+                    .info("[Storage] TTL metric cleanup done, deleted {} rows before={}", deleted, cutoffTime);
+        }
+    }
+
+    @Override
     public List<String> listServices() {
         return metricMapper.selectList(null).stream()
                 .map(ApmJvmMetricEntity::getServiceName)

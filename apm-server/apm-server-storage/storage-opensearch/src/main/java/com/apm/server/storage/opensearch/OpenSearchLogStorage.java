@@ -13,11 +13,14 @@ import org.opensearch.client.opensearch.core.SearchResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TimeZone;
 
 /**
  * OpenSearch 日志存储 —— 按天索引 {@code apm-log-YYYY.MM.dd}，message 走全文检索（BM25），
@@ -154,5 +157,31 @@ public class OpenSearchLogStorage implements LogStorage {
     @Override
     public void init() {
         support.init();
+    }
+
+    @Override
+    public void deleteBefore(long cutoffTime) {
+        // 日志按天索引，直接删除整个索引比 delete-by-query 更高效
+        SimpleDateFormat sdf = new SimpleDateFormat("yyyy.MM.dd");
+        sdf.setTimeZone(TimeZone.getTimeZone("Asia/Shanghai"));
+        Calendar cal = Calendar.getInstance(TimeZone.getTimeZone("Asia/Shanghai"));
+        cal.setTimeInMillis(cutoffTime);
+
+        int deleted = 0;
+        for (int i = 0; i < props.getMaxLogDays(); i++) {
+            String index = props.logIndex(sdf.format(cal.getTime()));
+            try {
+                if (client.indices().exists(r -> r.index(index)).value()) {
+                    client.indices().delete(r -> r.index(index));
+                    deleted++;
+                }
+            } catch (Exception e) {
+                logger.debug("[OpenSearch] TTL log index delete skip {}: {}", index, String.valueOf(e.getMessage()));
+            }
+            cal.add(Calendar.DAY_OF_MONTH, -1);
+        }
+        if (deleted > 0) {
+            logger.info("[OpenSearch] TTL log cleanup done, deleted {} indices before={}", deleted, cutoffTime);
+        }
     }
 }

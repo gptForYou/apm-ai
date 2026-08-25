@@ -64,6 +64,15 @@ public abstract class AbstractMybatisLogStorage implements LogStorage {
         return logMapper.selectCount(wrapper);
     }
 
+    @Override
+    public void deleteBefore(long cutoffTime) {
+        int deleted = jdbc.update("DELETE FROM apm_log WHERE log_time < ?", cutoffTime);
+        if (deleted > 0) {
+            org.slf4j.LoggerFactory.getLogger(AbstractMybatisLogStorage.class)
+                    .info("[Storage] TTL log cleanup done, deleted {} rows before={}", deleted, cutoffTime);
+        }
+    }
+
     private LambdaQueryWrapper<ApmLogEntity> buildWrapper(long startTime, long endTime, String service, String level, String traceId) {
         LambdaQueryWrapper<ApmLogEntity> wrapper = new LambdaQueryWrapper<>();
         wrapper.ge(ApmLogEntity::getLogTime, startTime)
