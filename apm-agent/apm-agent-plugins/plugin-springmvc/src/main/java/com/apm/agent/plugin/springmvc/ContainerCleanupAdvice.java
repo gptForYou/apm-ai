@@ -21,10 +21,20 @@ import net.bytebuddy.asm.Advice;
 public class ContainerCleanupAdvice {
 
     private static final String MDC_KEY = "traceId";
+    private static final String TC_CLASS = "com.apm.shaded.common.context.TraceContext";
 
     @Advice.OnMethodExit(suppress = Throwable.class, onThrowable = Throwable.class)
     public static void onExit() {
         try {
+            // 清理 TraceContext：防止 ThreadLocal 泄漏 traceId，避免 Tomcat 线程池复用后
+            // 下一请求复用上一请求的 traceId（导致同一 traceId 下出现多棵独立 span 树）
+            try {
+                Class<?> tcClass = Class.forName(TC_CLASS, false, ClassLoader.getSystemClassLoader());
+                tcClass.getMethod("clear").invoke(null);
+            } catch (Throwable t) {
+                AgentDebugLog.log("[DEBUG-SpringMvc] TraceContext.clear failed: " + t);
+            }
+
             Log4j2TraceCache.clear();
             MdcUtil.remove(MDC_KEY);
             AgentDebugLog.log("[DEBUG-SpringMvc] container cleanup done");

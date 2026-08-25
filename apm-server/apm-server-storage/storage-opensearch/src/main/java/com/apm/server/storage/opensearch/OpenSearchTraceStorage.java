@@ -112,7 +112,18 @@ public class OpenSearchTraceStorage implements TraceStorage {
             BulkResponse resp = client.bulk(BulkRequest.of(b ->
                     b.refresh(Refresh.WaitFor).operations(ops)));
             if (resp.errors()) {
-                logger.warn("[OpenSearch] saveSpans 存在失败项，items={}", resp.items().size());
+                int failCount = 0;
+                for (org.opensearch.client.opensearch.core.bulk.BulkResponseItem item : resp.items()) {
+                    if (item.error() != null) {
+                        failCount++;
+                        if (failCount <= 3) {
+                            logger.warn("[OpenSearch] saveSpans item error: id={}, status={}, reason={}",
+                                    item.id(), item.status(),
+                                    item.error().reason() != null ? item.error().reason() : "unknown");
+                        }
+                    }
+                }
+                logger.warn("[OpenSearch] saveSpans 失败项={}/{}", failCount, resp.items().size());
             }
         } catch (Exception ex) {
             logger.error("[OpenSearch] saveSpans 失败: {}", String.valueOf(ex.getMessage()));

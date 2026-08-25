@@ -168,7 +168,11 @@ public class OpenSearchSupport {
         doc.put("error_stack", s.getErrorStack());
         doc.put("peer", s.getPeer());
         if (s.getTags() != null && !s.getTags().isEmpty()) {
-            doc.put("tags", new HashMap<>(s.getTags()));
+            Map<String, String> safeTags = new HashMap<>(s.getTags().size());
+            for (Map.Entry<String, String> e : s.getTags().entrySet()) {
+                safeTags.put(e.getKey().replace('.', '_'), e.getValue());
+            }
+            doc.put("tags", safeTags);
         }
         return doc;
     }
@@ -197,7 +201,8 @@ public class OpenSearchSupport {
         if (tagsObj instanceof Map) {
             Map<String, String> tags = new HashMap<>();
             for (Map.Entry<?, ?> e : ((Map<?, ?>) tagsObj).entrySet()) {
-                tags.put(String.valueOf(e.getKey()), e.getValue() == null ? null : String.valueOf(e.getValue()));
+                String key = String.valueOf(e.getKey()).replace('_', '.');
+                tags.put(key, e.getValue() == null ? null : String.valueOf(e.getValue()));
             }
             b.tags(tags);
         }
