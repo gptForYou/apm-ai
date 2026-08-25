@@ -106,6 +106,7 @@ public class OpenSearchLogStorage implements LogStorage {
             Query query = buildLogQuery(startTime, endTime, service, level, traceId, content);
             SearchRequest.Builder req = new SearchRequest.Builder();
             req.index(support.logIndices(startTime, endTime))
+                    .ignoreUnavailable(true)
                     .query(query)
                     .size(Math.min(Math.max(limit, 1), props.getMaxResultWindow()))
                     .from(Math.max(offset, 0))
@@ -143,7 +144,9 @@ public class OpenSearchLogStorage implements LogStorage {
         try {
             Query query = buildLogQuery(startTime, endTime, service, level, traceId, content);
             return client.count(CountRequest.of(c ->
-                    c.index(support.logIndices(startTime, endTime)).query(query))).count();
+                    c.index(support.logIndices(startTime, endTime))
+                     .ignoreUnavailable(true)
+                     .query(query))).count();
         } catch (OpenSearchException e) {
             if (!support.isIndexNotFound(e)) {
                 logger.warn("[OpenSearch] countLogs 失败: {}", String.valueOf(e.getMessage()));

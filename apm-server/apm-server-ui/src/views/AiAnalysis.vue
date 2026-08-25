@@ -2,56 +2,127 @@
   <div class="ai-page">
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px">
       <h2 style="margin-top: 0">AI 智能分析</h2>
-      <a-button @click="testConnection" :loading="testing" size="small">
-        <i class="fas fa-plug" style="margin-right: 6px"></i>测试连接
-      </a-button>
+      <a-space>
+        <a-button @click="refreshLogs" :loading="logsLoading" size="small">
+          <i class="fas fa-sync-alt" style="margin-right: 6px"></i>刷新
+        </a-button>
+        <a-button @click="testConnection" :loading="testing" size="small">
+          <i class="fas fa-plug" style="margin-right: 6px"></i>测试连接
+        </a-button>
+      </a-space>
     </div>
 
     <a-tabs v-model:activeKey="activeTab" type="card">
-      <!-- Tab 1: Log Analysis -->
+      <!-- ==================== Tab 1: 日志异常分析 ==================== -->
       <a-tab-pane key="analyze" tab="日志异常分析">
+        <!-- 筛选栏 -->
         <a-card style="margin-bottom: 16px">
           <a-form layout="inline">
             <a-form-item label="服务">
-              <a-select v-model:value="analyzeForm.service" placeholder="全部" allowClear style="width: 160px">
+              <a-select v-model:value="analyzeForm.service" placeholder="全部" allowClear style="width: 160px" @change="refreshLogs">
                 <a-select-option v-for="s in services" :key="s" :value="s">{{ s }}</a-select-option>
               </a-select>
             </a-form-item>
+            <a-form-item label="级别">
+              <a-select v-model:value="analyzeForm.level" style="width: 100px" @change="refreshLogs">
+                <a-select-option value="ERROR">ERROR</a-select-option>
+                <a-select-option value="WARN">WARN</a-select-option>
+                <a-select-option value="INFO">INFO</a-select-option>
+              </a-select>
+            </a-form-item>
             <a-form-item label="关键词">
-              <a-input v-model:value="analyzeForm.keyword" placeholder="搜索关键词" style="width: 200px" />
+              <a-input v-model:value="analyzeForm.keyword" placeholder="搜索关键词" style="width: 200px" @pressEnter="refreshLogs" />
             </a-form-item>
             <a-form-item>
-              <a-button type="primary" @click="runAnalysis" :loading="analyzing">
-                <i class="fas fa-brain" style="margin-right: 6px"></i>开始分析
+              <a-button @click="refreshLogs" :loading="logsLoading">
+                <i class="fas fa-search" style="margin-right: 6px"></i>查询
+              </a-button>
+            </a-form-item>
+            <a-form-item>
+              <a-button type="primary" @click="runBatchAnalysis" :loading="analyzing" :disabled="!errorLogs.length">
+                <i class="fas fa-brain" style="margin-right: 6px"></i>批量分析 ({{ errorLogs.length }})
               </a-button>
             </a-form-item>
           </a-form>
         </a-card>
 
-        <a-card v-if="analysisResult" :bordered="true" style="margin-bottom: 16px">
+        <!-- ERROR 日志列表 -->
+        <a-card :bordered="true" style="margin-bottom: 16px">
           <template #title>
-            <span><i class="fas fa-search" style="margin-right: 8px; color: #00d2ff"></i>分析结果</span>
-            <a-tag v-if="analysisResult.cached" color="orange" style="margin-left: 8px">缓存</a-tag>
-            <a-tag v-if="analysisResult.model" color="blue" style="margin-left: 4px">{{ analysisResult.model }}</a-tag>
+            <span><i class="fas fa-exclamation-triangle" style="margin-right: 8px; color: #ff5252"></i>异常日志列表</span>
+            <a-tag color="red" style="margin-left: 8px">{{ logsTotal }} 条</a-tag>
           </template>
+          <a-table
+            :dataSource="errorLogs"
+            :columns="logColumns"
+            :pagination="logPagination"
+            :loading="logsLoading"
+            size="small"
+            rowKey="id"
+            :scroll="{ y: 400 }"
+            @change="handleLogPageChange"
+          >
+            <template #bodyCell="{ column, record }">
+              <template v-if="column.key === 'level'">
+                <a-tag :color="levelColor(record.level)">{{ record.level }}</a-tag>
+              </template>
+              <template v-if="column.key === 'message'">
+                <a-tooltip :title="record.message">
+                  <span class="log-msg">{{ truncate(record.message, 120) }}</span>
+                </a-tooltip>
+              </template>
+              <template v-if="column.key === 'traceId'">
+                <a v-if="record.traceId" @click="goTrace(record.traceId)" class="trace-link">{{ truncate(record.traceId, 16) }}</a>
+                <span v-else style="color: #484f58">-</span>
+              </template>
+              <template v-if="column.key === 'stackTrace'">
+                <a-tooltip v-if="record.stackTrace" :title="record.stackTrace">
+                  <i class="fas fa-code" style="color: #ffb74d; cursor: pointer"></i>
+                </a-tooltip>
+                <span v-else style="color: #484f58">-</span>
+              </template>
+              <template v-if="column.key === 'action'">
+                <a-space :size="4">
+                  <a-tooltip title="AI 分析此条日志">
+                    <a-button type="link" size="small" @click="analyzeSingle(record)" :loading="record._analyzing">
+                      <i class="fas fa-brain" style="color: #00d2ff"></i>
+                    </a-button>
+                  </a-tooltip>
+                  <a-tooltip title="AI 修复建议">
+                    <a-button type="link" size="small" @click="fixSingle(record)" :loading="record._fixing">
+                      <i class="fas fa-wrench" style="color: #00e676"></i>
+                    </a-button>
+                  </a-tooltip>
+                  <a-tooltip title="查看链路">
+                    <a-button type="link" size="small" @click="goTrace(record.traceId)" :disabled="!record.traceId">
+                      <i class="fas fa-link" style="color: #8b949e"></i>
+                    </a-button>
+                  </a-tooltip>
+                </a-space>
+              </template>
+            </template>
+          </a-table>
+        </a-card>
 
-          <a-alert v-if="analysisResult.rootCause" type="info" show-icon style="margin-bottom: 16px">
+        <!-- 单条分析结果 -->
+        <a-card v-if="singleResult" :bordered="true" style="margin-bottom: 16px">
+          <template #title>
+            <span><i class="fas fa-search" style="margin-right: 8px; color: #00d2ff"></i>AI 分析结果</span>
+            <a-tag v-if="singleResult.model" color="blue" style="margin-left: 4px">{{ singleResult.model }}</a-tag>
+            <a-button type="text" size="small" @click="singleResult = null" style="float: right">
+              <i class="fas fa-times"></i>
+            </a-button>
+          </template>
+          <a-alert v-if="singleResult.rootCause" type="info" show-icon style="margin-bottom: 16px">
             <template #message><strong>根因分析</strong></template>
-            <template #description>{{ analysisResult.rootCause }}</template>
+            <template #description>{{ singleResult.rootCause }}</template>
           </a-alert>
-
-          <div v-if="analysisResult.errorClusters && analysisResult.errorClusters.length" style="margin-bottom: 16px">
+          <div v-if="singleResult.errorClusters && singleResult.errorClusters.length" style="margin-bottom: 16px">
             <h4 style="margin-bottom: 8px; color: #e6edf3">
               <i class="fas fa-layer-group" style="margin-right: 6px; color: #ffb74d"></i>
-              错误聚类（共 {{ analysisResult.totalErrors }} 条）
+              错误聚类（共 {{ singleResult.totalErrors }} 条）
             </h4>
-            <a-table
-              :dataSource="analysisResult.errorClusters"
-              :columns="clusterColumns"
-              :pagination="false"
-              size="small"
-              rowKey="message"
-            >
+            <a-table :dataSource="singleResult.errorClusters" :columns="clusterColumns" :pagination="false" size="small" rowKey="message">
               <template #bodyCell="{ column, record }">
                 <template v-if="column.key === 'message'">
                   <span class="log-msg">{{ record.message }}</span>
@@ -62,13 +133,54 @@
               </template>
             </a-table>
           </div>
-
-          <div v-if="analysisResult.suggestions && analysisResult.suggestions.length">
+          <div v-if="singleResult.suggestions && singleResult.suggestions.length">
             <h4 style="margin-bottom: 8px; color: #e6edf3">
               <i class="fas fa-lightbulb" style="margin-right: 6px; color: #00e676"></i>修复建议
             </h4>
             <a-list :bordered="false" :split="false">
-              <a-list-item v-for="(s, i) in analysisResult.suggestions" :key="i">
+              <a-list-item v-for="(s, i) in singleResult.suggestions" :key="i">
+                <a-tag color="green" style="margin-right: 8px">{{ i + 1 }}</a-tag>
+                {{ s }}
+              </a-list-item>
+            </a-list>
+          </div>
+        </a-card>
+
+        <!-- 批量分析结果 -->
+        <a-card v-if="batchResult" :bordered="true" style="margin-bottom: 16px">
+          <template #title>
+            <span><i class="fas fa-layer-group" style="margin-right: 8px; color: #7c4dff"></i>批量分析结果</span>
+            <a-tag v-if="batchResult.model" color="blue" style="margin-left: 4px">{{ batchResult.model }}</a-tag>
+            <a-button type="text" size="small" @click="batchResult = null" style="float: right">
+              <i class="fas fa-times"></i>
+            </a-button>
+          </template>
+          <a-alert v-if="batchResult.rootCause" type="info" show-icon style="margin-bottom: 16px">
+            <template #message><strong>根因分析</strong></template>
+            <template #description>{{ batchResult.rootCause }}</template>
+          </a-alert>
+          <div v-if="batchResult.errorClusters && batchResult.errorClusters.length" style="margin-bottom: 16px">
+            <h4 style="margin-bottom: 8px; color: #e6edf3">
+              <i class="fas fa-layer-group" style="margin-right: 6px; color: #ffb74d"></i>
+              错误聚类（共 {{ batchResult.totalErrors }} 条）
+            </h4>
+            <a-table :dataSource="batchResult.errorClusters" :columns="clusterColumns" :pagination="false" size="small" rowKey="message">
+              <template #bodyCell="{ column, record }">
+                <template v-if="column.key === 'message'">
+                  <span class="log-msg">{{ record.message }}</span>
+                </template>
+                <template v-if="column.key === 'count'">
+                  <a-tag :color="record.count > 10 ? 'red' : record.count > 3 ? 'orange' : 'green'">{{ record.count }}</a-tag>
+                </template>
+              </template>
+            </a-table>
+          </div>
+          <div v-if="batchResult.suggestions && batchResult.suggestions.length">
+            <h4 style="margin-bottom: 8px; color: #e6edf3">
+              <i class="fas fa-lightbulb" style="margin-right: 6px; color: #00e676"></i>修复建议
+            </h4>
+            <a-list :bordered="false" :split="false">
+              <a-list-item v-for="(s, i) in batchResult.suggestions" :key="i">
                 <a-tag color="green" style="margin-right: 8px">{{ i + 1 }}</a-tag>
                 {{ s }}
               </a-list-item>
@@ -77,7 +189,7 @@
         </a-card>
       </a-tab-pane>
 
-      <!-- Tab 2: AI Query -->
+      <!-- ==================== Tab 2: AI 对话查询 ==================== -->
       <a-tab-pane key="query" tab="AI 对话查询">
         <a-card style="margin-bottom: 16px">
           <div style="display: flex; gap: 8px">
@@ -151,27 +263,53 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { message } from 'ant-design-vue'
 import axios from 'axios'
+import dayjs from 'dayjs'
 
 const activeTab = ref('analyze')
 const services = ref([])
 const testing = ref(false)
 
-const analyzeForm = ref({ service: null, keyword: '' })
-const analyzing = ref(false)
-const analysisResult = ref(null)
+// --- 日志列表 ---
+const errorLogs = ref([])
+const logsTotal = ref(0)
+const logsLoading = ref(false)
+const analyzeForm = ref({ service: null, level: 'ERROR', keyword: '' })
+const logPagination = reactive({
+  current: 1,
+  pageSize: 20,
+  total: 0,
+  showTotal: (t) => `共 ${t} 条`,
+  showSizeChanger: true,
+  pageSizeOptions: ['10', '20', '50', '100']
+})
 
-const queryForm = ref({ question: '' })
-const querying = ref(false)
-const queryResult = ref(null)
+const logColumns = [
+  { title: '级别', key: 'level', dataIndex: 'level', width: 80, align: 'center' },
+  { title: '服务', dataIndex: 'serviceName', width: 120, ellipsis: true },
+  { title: '时间', dataIndex: 'timestamp', width: 170, customRender: ({ text }) => text ? dayjs(text).format('MM-DD HH:mm:ss.SSS') : '-' },
+  { title: '内容', key: 'message', dataIndex: 'message', ellipsis: true },
+  { title: 'Trace', key: 'traceId', dataIndex: 'traceId', width: 140 },
+  { title: '异常', key: 'stackTrace', dataIndex: 'stackTrace', width: 50, align: 'center' },
+  { title: '操作', key: 'action', width: 100, align: 'center', fixed: 'right' }
+]
+
+// --- 单条/批量分析结果 ---
+const singleResult = ref(null)
+const batchResult = ref(null)
+const analyzing = ref(false)
 
 const clusterColumns = [
   { title: '错误信息', key: 'message', dataIndex: 'message', ellipsis: true },
-  { title: '次数', key: 'count', dataIndex: 'count', width: 80, align: 'center' },
-  { title: '级别', dataIndex: 'level', width: 80, align: 'center' }
+  { title: '次数', key: 'count', dataIndex: 'count', width: 80, align: 'center' }
 ]
+
+// --- AI 对话 ---
+const queryForm = ref({ question: '' })
+const querying = ref(false)
+const queryResult = ref(null)
 
 const queryColumns = computed(() => {
   const qt = queryResult.value?.queryType
@@ -193,7 +331,6 @@ const queryColumns = computed(() => {
       { title: 'Trace ID', dataIndex: 'traceId', width: 220, ellipsis: true }
     ]
   }
-  // default: logs
   return [
     { title: '级别', key: 'level', dataIndex: 'level', width: 80, align: 'center' },
     { title: '服务', dataIndex: 'service', width: 120, ellipsis: true },
@@ -204,51 +341,125 @@ const queryColumns = computed(() => {
 })
 
 const levelColor = (l) => ({ DEBUG: 'default', INFO: 'green', WARN: 'orange', ERROR: 'red' })[l] || 'default'
-
 const truncate = (s, n) => s && s.length > n ? s.substring(0, n) + '...' : s
 
-onMounted(async () => {
-  try {
-    const res = await axios.get('/api/metrics/services')
-    services.value = res.data || []
-  } catch (e) { /* ignore */ }
-})
+const goTrace = (traceId) => {
+  if (!traceId) return
+  window.open('/trace/' + traceId, '_blank')
+}
 
-const testConnection = async () => {
-  testing.value = true
+// ==================== 日志加载 ====================
+
+async function refreshLogs() {
+  logsLoading.value = true
   try {
-    const res = await axios.get('/api/ai/test')
-    if (res.data.connected) {
-      message.success('LLM 连接成功！模型: ' + res.data.model)
-    } else {
-      message.warning('LLM 连接失败，请检查配置')
+    const now = Date.now()
+    const start = now - 24 * 3600 * 1000
+    const params = {
+      start,
+      end: now,
+      level: analyzeForm.value.level || 'ERROR',
+      limit: logPagination.pageSize,
+      offset: (logPagination.current - 1) * logPagination.pageSize
     }
+    if (analyzeForm.value.service) params.service = analyzeForm.value.service
+    if (analyzeForm.value.keyword) params.content = analyzeForm.value.keyword
+
+    const res = await axios.get('/api/logs', { params })
+    errorLogs.value = (res.data.logs || []).map(l => ({ ...l, _analyzing: false, _fixing: false }))
+    logsTotal.value = res.data.total || 0
+    logPagination.total = res.data.total || 0
   } catch (e) {
-    message.error('测试失败: ' + (e.response?.data?.error || e.message))
+    message.error('加载日志失败: ' + e.message)
   } finally {
-    testing.value = false
+    logsLoading.value = false
   }
 }
 
-const runAnalysis = async () => {
-  analyzing.value = true
-  analysisResult.value = null
+function handleLogPageChange(pagination) {
+  logPagination.current = pagination.current
+  logPagination.pageSize = pagination.pageSize
+  refreshLogs()
+}
+
+// ==================== 单条分析 ====================
+
+async function analyzeSingle(record) {
+  record._analyzing = true
+  singleResult.value = null
   try {
-    const res = await axios.post('/api/ai/analyze', analyzeForm.value)
+    const res = await axios.post('/api/ai/analyze', {
+      service: record.serviceName,
+      keyword: record.message
+    })
     if (res.data.error) {
       message.error(res.data.error)
     } else {
-      analysisResult.value = res.data
+      singleResult.value = res.data
       message.success('分析完成')
     }
   } catch (e) {
     message.error('分析失败: ' + (e.response?.data?.error || e.message))
   } finally {
+    record._analyzing = false
+  }
+}
+
+// ==================== 单条修复建议 ====================
+
+async function fixSingle(record) {
+  record._fixing = true
+  singleResult.value = null
+  try {
+    const res = await axios.post('/api/ai/query', {
+      question: `分析以下错误并给出修复建议：${record.message}`
+    })
+    if (res.data.error) {
+      message.error(res.data.error)
+    } else {
+      singleResult.value = {
+        rootCause: res.data.answer,
+        suggestions: [],
+        errorClusters: [],
+        totalErrors: 0,
+        model: res.data.model,
+        cached: res.data.cached
+      }
+      message.success('修复建议已生成')
+    }
+  } catch (e) {
+    message.error('获取修复建议失败: ' + (e.response?.data?.error || e.message))
+  } finally {
+    record._fixing = false
+  }
+}
+
+// ==================== 批量分析 ====================
+
+async function runBatchAnalysis() {
+  analyzing.value = true
+  batchResult.value = null
+  try {
+    const res = await axios.post('/api/ai/analyze', {
+      service: analyzeForm.value.service,
+      keyword: analyzeForm.value.keyword
+    })
+    if (res.data.error) {
+      message.error(res.data.error)
+    } else {
+      batchResult.value = res.data
+      message.success('批量分析完成')
+    }
+  } catch (e) {
+    message.error('批量分析失败: ' + (e.response?.data?.error || e.message))
+  } finally {
     analyzing.value = false
   }
 }
 
-const runQuery = async () => {
+// ==================== AI 对话 ====================
+
+async function runQuery() {
   if (!queryForm.value.question.trim()) return
   querying.value = true
   queryResult.value = null
@@ -266,6 +477,34 @@ const runQuery = async () => {
     querying.value = false
   }
 }
+
+// ==================== 测试连接 ====================
+
+async function testConnection() {
+  testing.value = true
+  try {
+    const res = await axios.get('/api/ai/test')
+    if (res.data.connected) {
+      message.success('LLM 连接成功！模型: ' + res.data.model)
+    } else {
+      message.warning('LLM 连接失败，请检查配置')
+    }
+  } catch (e) {
+    message.error('测试失败: ' + (e.response?.data?.error || e.message))
+  } finally {
+    testing.value = false
+  }
+}
+
+// ==================== 初始化 ====================
+
+onMounted(async () => {
+  try {
+    const res = await axios.get('/api/metrics/services')
+    services.value = res.data || []
+  } catch (e) { /* ignore */ }
+  refreshLogs()
+})
 </script>
 
 <style scoped>
@@ -274,5 +513,14 @@ const runQuery = async () => {
   font-family: 'SF Mono', 'Consolas', monospace;
   font-size: 12px;
   color: #8b949e;
+}
+.trace-link {
+  color: #00d2ff;
+  cursor: pointer;
+  font-family: 'SF Mono', 'Consolas', monospace;
+  font-size: 12px;
+}
+.trace-link:hover {
+  text-decoration: underline;
 }
 </style>
