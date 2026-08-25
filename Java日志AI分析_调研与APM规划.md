@@ -223,6 +223,7 @@ Week 8-11   ████████ Phase 3: Metrics + Log          ✅ 已完�
 Week 12-16  ██████████ Phase 4: AI 智能分析          ✅ 基本完成（BM25+LLM 归因/对话查询/缓存；告警+向量检索预留）
 Week 17-19  ██████ Phase 5: 告警引擎                ⬜ 待启动
 Week 20+    ──────── Phase 6: 生产加固(持续)        ⬜ 待启动
+Phase 7     ──────── AI 自动修复 (Code Agent)      ⬜ 规划中
 ```
 
 原计划约 5 个月（1 人全职），Phase 1~4 已实际落地；Phase 5（告警）与 Phase 6（生产加固）待启动。
@@ -329,6 +330,8 @@ OAP 端：标准 Spring Boot `application.yml`，涵盖 receiver 端口（gRPC :
 | Phase 3 | JVM 指标 + 日志采集关联 + UI（数据库/JVM/日志）+ OpenSearch 存储 | ✅ 完成 |
 | Phase 4 | AI 智能分析（BM25 日志归因 + LLM 对话查询 + 缓存） | ✅ 基本完成（告警+向量检索预留） |
 | Phase 5 | 告警引擎 | ⬜ 待启动 |
+| Phase 6 | 生产加固 + 扩展 | ⬜ 待启动（TTL ✅） |
+| Phase 7 | AI 自动修复（Code Agent） | ⬜ 规划中 |
 | 附加 | Arthas 在线深度诊断 | ✅ 完成 |
 
 ### 3.2 Agent 插件体系（10 个已落地）
@@ -578,6 +581,269 @@ apm:
 
 - 对接 **Arthas MCP Server**，与 Phase 4「AI 日志分析」合并：由 LLM 自动发起诊断并总结根因。
 - 多机 tunnel-server 横向扩展、诊断接口鉴权、诊断结果持久化（MySQL）。
+
+#### Phase 7：AI 自动修复（Code Agent）⬜ 规划中
+
+> 从「发现问题」到「修复问题」的最后一公里：点击 AI 修复按钮 → 自动拉取仓库代码 → 定位问题代码 → 生成修复方案 → 一键修复并推送。
+
+##### 7.1 背景
+
+Phase 4 已实现「AI 分析」（日志归因 + 修复建议文本）和「AI 诊断」（Arthas 在线定位），但修复建议仍停留在**文字层面**——用户需要手动找到代码位置、理解上下文、修改代码、编译、提交。本 Phase 将这一链路自动化，实现**从异常日志到代码修复的端到端闭环**。
+
+##### 7.2 总体架构
+
+```
+┌─ Web UI ──────────────────────────────────────────────────────────┐
+│  AI 分析页 → 点击「AI 修复」按钮                                    │
+│  → 弹出修复确认框（文件位置 / 变更预览 / 取消/确认）                  │
+│  → 确认后：自动编译 → 推送仓库 → 展示修复结果                       │
+└──────────────────┬────────────────────────────────────────────────┘
+                   │ REST API
+┌──────────────────▼────────────────────────────────────────────────┐
+│  apm-server                                                       │
+│  ┌──────────────┐  ┌──────────────┐  ┌────────────────────────┐  │
+│  │ GitService   │  │ CodeAgent    │  │ FixController          │  │
+│  │ (JGit 拉取/  │  │ (LLM 代码   │  │ POST /api/ai/fix       │  │
+│  │  推送/提交)  │  │  分析+生成)  │  │ GET  /api/ai/fix/{id}  │  │
+│  └──────┬───────┘  └──────┬───────┘  └────────────────────────┘  │
+│         │                 │                                       │
+│         ▼                 ▼                                       │
+│  ┌──────────────────────────────────────────────────────────────┐ │
+│  │  FixPipeline（修复流水线）                                     │ │
+│  │  1. clone/pull 仓库 → 2. 定位文件 → 3. AI 分析生成 diff      │ │
+│  │  → 4. 应用变更 → 5. 编译验证 → 6. git commit + push          │ │
+│  └──────────────────────────────────────────────────────────────┘ │
+└───────────────────────────────────────────────────────────────────┘
+```
+
+##### 7.3 模块划分
+
+| 模块 | Maven 模块 | 职责 | 关键类 |
+|------|-----------|------|--------|
+| Git 操作 | `apm-server-fix` | JGit 仓库克隆、拉取、分支管理、提交、推送 | `GitService`, `GitProperties` |
+| Code Agent | `apm-server-fix` | 调用 LLM 分析代码上下文，生成修复方案与 diff | `CodeAgentService`, `FixPromptTemplates` |
+| 修复流水线 | `apm-server-fix` | 编排完整修复流程，状态管理，结果持久化 | `FixPipeline`, `FixTask`, `FixResult` |
+| REST API | `apm-server-fix` | 修复触发、状态查询、结果获取 | `FixController` |
+| 前端 UI | `apm-server-ui` | 修复确认弹框、变更预览、进度展示、结果反馈 | `AiFixModal.vue` |
+
+##### 7.4 详细流程
+
+**Step 1：用户触发**
+
+在 AI 分析页（`AiAnalysis.vue`），点击日志行的「🔧 AI 修复」按钮。当前已实现 `fixSingle(record)` 方法，本 Phase 增强其行为：
+
+- 将日志的 `traceId`、`errorMessage`、`errorStack`、`operationName` 等上下文发送到后端
+- 后端启动修复流水线
+
+**Step 2：仓库拉取**
+
+```
+GitService
+├── cloneRepository(repoUrl, branch)   → 首次克隆到本地缓存目录
+├── pullRepository(repoDir)            → 后续增量拉取
+└── 本地缓存目录：{data-dir}/git-cache/{projectId}/
+```
+
+- 首次调用时自动 clone（JGit），后续 pull 增量更新
+- 支持 HTTPS + SSH 协议（SSH 需预配置密钥）
+- 仓库地址从「系统设置 → 代码仓库」配置读取，支持多仓库
+
+**Step 3：代码定位**
+
+```
+CodeAgentService.locateIssue(traceContext)
+├── 从 traceContext 提取：className, methodName, errorMessage, stackTrace
+├── 在仓库中搜索匹配的源文件（文件名 + 包路径）
+├── 读取文件内容 + 相关上下文（import、同类其他方法）
+└── 返回 CodeContext(filePath, content, relevantMethods)
+```
+
+- 按 `operationName`（如 `com.apm.demo.controller.OrderController.faultOrder`）定位类和方法
+- 如果是 SQL 异常，额外关联 `db.statement.sql` 标签定位 DAO 层代码
+- 支持多文件关联（Controller → Service → DAO 调用链）
+
+**Step 4：AI 分析与方案生成**
+
+```
+CodeAgentService.analyzeAndFix(codeContext, traceContext)
+├── 构建 Prompt（FixPromptTemplates.FIX_ANALYSIS）
+│   ├── 系统 Prompt：你是资深 Java 开发，根据异常信息和代码上下文修复问题
+│   ├── 输入：源代码 + 异常信息 + 堆栈 + AI 分析结论
+│   └── 输出格式：JSON { changes: [{ file, location, description, originalCode, fixedCode, diff }] }
+├── 调用 LLM（通义千问/DeepSeek/GPT）
+└── 解析响应，生成 FixProposal
+```
+
+**输出示例：**
+
+```json
+{
+  "summary": "NPE 异常：OrderController.faultOrder 中 order 可能为 null",
+  "confidence": 0.92,
+  "changes": [
+    {
+      "file": "src/main/java/com/apm/demo/controller/OrderController.java",
+      "lineStart": 35,
+      "lineEnd": 42,
+      "description": "增加 null 检查，避免空指针异常",
+      "originalCode": "public Order faultOrder(@PathVariable Long orderId) {\n    Order order = orderService.getById(orderId);\n    return order; // 此处 order 可能为 null\n}",
+      "fixedCode": "public Order faultOrder(@PathVariable Long orderId) {\n    Order order = orderService.getById(orderId);\n    if (order == null) {\n        throw new IllegalArgumentException(\"Order not found: \" + orderId);\n    }\n    return order;\n}",
+      "diff": "--- a/src/main/java/...\n+++ b/src/main/java/...\n@@ -35,4 +35,7 @@\n     Order order = orderService.getById(orderId);\n-    return order;\n+    if (order == null) {\n+        throw new IllegalArgumentException(\"Order not found: \" + orderId);\n+    }\n+    return order;"
+    }
+  ]
+}
+```
+
+**Step 5：确认弹框（前端）**
+
+```vue
+<!-- AiFixModal.vue -->
+<a-modal v-model:open="visible" title="AI 修复方案" :width="900">
+  <!-- 修复摘要 -->
+  <a-alert type="info" :message="proposal.summary" show-icon />
+
+  <!-- 变更文件列表 -->
+  <a-collapse>
+    <a-collapse-panel v-for="change in proposal.changes" :key="change.file">
+      <template #header>
+        <i class="fas fa-file-code" /> {{ change.file }}
+        <a-tag color="blue">行 {{ change.lineStart }}-{{ change.lineEnd }}</a-tag>
+      </template>
+
+      <!-- 变更描述 -->
+      <p>{{ change.description }}</p>
+
+      <!-- Diff 预览（语法高亮） -->
+      <div class="diff-view">
+        <pre><code v-html="renderDiff(change.diff)" /></pre>
+      </div>
+
+      <!-- 可选：允许用户编辑修复代码 -->
+      <a-textarea v-model:value="change.fixedCode" :auto-size="{ minRows: 3 }" />
+    </a-collapse-panel>
+  </a-collapse>
+
+  <!-- 操作按钮 -->
+  <template #footer>
+    <a-button @click="cancel">取消</a-button>
+    <a-button type="primary" @click="confirmFix" :loading="fixing">
+      确认修复并推送
+    </a-button>
+  </template>
+</a-modal>
+```
+
+**Step 6：执行修复**
+
+用户点击「确认修复」后，`FixPipeline` 执行：
+
+```
+FixPipeline.execute(fixProposal)
+├── 1. checkout fix 分支（fix/{traceId}-{timestamp}）
+├── 2. 应用代码变更（逐文件 diff → patch）
+├── 3. 编译验证（Maven compile，可选）
+├── 4. git add + commit（message: "[APM-AI] fix: {summary}"）
+├── 5. git push origin fix/{branch}
+├── 6. （可选）创建 Pull Request / Merge Request
+└── 7. 返回 FixResult（commitId, branch, prUrl）
+```
+
+**Step 7：结果展示**
+
+修复完成后，界面展示：
+- 修复分支名 + commit hash（可点击跳转仓库）
+- 修复的文件列表与变更摘要
+- 编译状态（成功/失败）
+- 推送状态
+- 如创建了 PR，展示 PR 链接
+
+##### 7.5 配置项
+
+```yaml
+apm:
+  fix:
+    enabled: true
+    # 代码仓库配置（从系统设置页面读取，以下为默认值）
+    git:
+      cache-dir: ./git-cache            # 本地仓库缓存目录
+      default-branch: main              # 默认分支
+      clone-timeout-ms: 60000           # 克隆超时
+      pull-timeout-ms: 30000            # 拉取超时
+    # 编译配置
+    build:
+      enabled: true                     # 修复后是否编译验证
+      command: mvn compile -q -DskipTests
+      timeout-ms: 120000                # 编译超时
+    # 推送配置
+    push:
+      auto-push: true                   # 是否自动推送
+      create-branch: true               # 是否创建修复分支
+      branch-prefix: fix/apm-ai         # 分支前缀
+    # AI 配置（复用 apm.ai.* 的 LLM 配置）
+    agent:
+      max-tokens: 4096                  # 代码生成最大 token
+      temperature: 0.1                  # 低温度，生成稳定代码
+```
+
+##### 7.6 UI 变更
+
+| 页面 | 变更 | 说明 |
+|------|------|------|
+| `AiAnalysis.vue` | 操作列「🔧」按钮增强 | 点击后弹出修复确认框而非直接调用 LLM |
+| `AiFixModal.vue` | **新增** | 修复方案确认弹框：摘要 + 文件列表 + Diff 预览 + 取消/确认 |
+| `SystemSettings.vue` | 新增「代码仓库」Tab | 配置仓库地址、分支、认证方式、编译命令 |
+| `App.vue` | 无需变更 | 已有菜单结构 |
+
+##### 7.7 接口设计
+
+| 接口 | 方法 | 说明 |
+|------|------|------|
+| `POST /api/ai/fix/propose` | POST | 提交修复请求，返回 proposalId（异步分析） |
+| `GET /api/ai/fix/{proposalId}` | GET | 查询修复方案状态与结果 |
+| `POST /api/ai/fix/{proposalId}/confirm` | POST | 确认修复，触发流水线执行 |
+| `POST /api/ai/fix/{proposalId}/cancel` | POST | 取消修复 |
+| `GET /api/ai/fix/{proposalId}/status` | GET | 查询修复执行状态（编译/推送进度） |
+
+##### 7.8 安全约束
+
+| 风险 | 措施 |
+|------|------|
+| 代码泄露 | LLM 调用仅传输必要代码片段，不传整个文件；敏感配置文件（application.yml 等）排除 |
+| 误修复 | 修复前必须用户确认；diff 预览支持逐行审核；修复在独立分支进行，不影响主分支 |
+| 仓库权限 | 仓库认证信息（token/密钥）加密存储，仅在 git 操作时解密使用 |
+| 编译沙箱 | 编译在独立进程执行，超时终止，输出限制大小 |
+| AI 幻觉 | 修复方案置信度评分；低置信度（< 0.7）时警告用户；修复后编译验证作为最终兜底 |
+
+##### 7.9 实施计划
+
+| 子阶段 | 内容 | 预计工时 |
+|--------|------|----------|
+| P1 | GitService（JGit clone/pull/push）+ GitProperties 配置 | 2~3 天 |
+| P2 | CodeAgentService（代码定位 + LLM Prompt + diff 生成） | 3~4 天 |
+| P3 | FixPipeline（流水线编排：分支→patch→编译→提交→推送） | 3~4 天 |
+| P4 | FixController REST API + 状态管理 | 1~2 天 |
+| P5 | AiFixModal.vue（修复确认弹框 + Diff 预览） | 2~3 天 |
+| P6 | SystemSettings 代码仓库配置 Tab | 1 天 |
+| P7 | 端到端联调 + demo-app 验证 | 2~3 天 |
+| **合计** | | **14~19 天** |
+
+##### 7.10 与现有模块的关系
+
+```
+Phase 4（AI 分析）          Phase 7（AI 修复）
+┌─────────────┐            ┌─────────────────────────────┐
+│ LogAnalyzer │──上下文──→  │ CodeAgentService            │
+│ AI 分析结论 │            │  ├─ 代码定位（仓库搜索）     │
+│ 修复建议文本│            │  ├─ AI 代码分析（LLM）       │
+└─────────────┘            │  └─ 修复方案生成（diff）     │
+                           ├─────────────────────────────┤
+Phase 4（AI 诊断）         │ FixPipeline                 │
+┌─────────────┐            │  ├─ Git 操作（JGit）        │
+│ Arthas 诊断 │──上下文──→  │  ├─ 代码变更应用            │
+│ 异常堆栈    │            │  ├─ 编译验证（Maven）        │
+│ 方法耗时    │            │  └─ 提交推送（git push）     │
+└─────────────┘            └─────────────────────────────┘
+```
 
 ---
 
