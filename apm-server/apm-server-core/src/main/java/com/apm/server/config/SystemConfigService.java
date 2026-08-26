@@ -110,6 +110,8 @@ public class SystemConfigService {
         loadFromFile();
         if (config.isEmpty()) {
             initDefaults();
+        } else {
+            ensureSection("fix", this::initFixDefaults);
         }
         logger.info("[SystemConfig] Loaded config from {}", configFile.getAbsolutePath());
     }
@@ -153,19 +155,7 @@ public class SystemConfigService {
         arthas.put("maxResults", diagnoseMaxResults);
         config.put("arthas", arthas);
 
-        Map<String, Object> fix = new LinkedHashMap<>();
-        fix.put("enabled", fixEnabled);
-        fix.put("repoUrl", "");
-        fix.put("token", maskKey(fixToken));
-        fix.put("defaultBranch", fixDefaultBranch);
-        fix.put("branchPrefix", fixBranchPrefix);
-        fix.put("createBranch", fixCreateBranch);
-        fix.put("buildEnabled", fixBuildEnabled);
-        fix.put("buildCommand", fixBuildCommand);
-        fix.put("buildTimeoutMs", fixBuildTimeoutMs);
-        fix.put("maxTokens", fixMaxTokens);
-        fix.put("temperature", fixTemperature);
-        config.put("fix", fix);
+        initFixDefaults();
 
         saveToFile();
     }
@@ -185,6 +175,31 @@ public class SystemConfigService {
     }
 
     @SuppressWarnings("unchecked")
+    private void ensureSection(String key, Runnable initializer) {
+        if (!config.containsKey(key)) {
+            initializer.run();
+            saveToFile();
+            logger.info("[SystemConfig] Added missing section '{}'", key);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private void initFixDefaults() {
+        Map<String, Object> fix = new LinkedHashMap<>();
+        fix.put("enabled", fixEnabled);
+        fix.put("repoUrl", "");
+        fix.put("token", maskKey(fixToken));
+        fix.put("defaultBranch", fixDefaultBranch);
+        fix.put("branchPrefix", fixBranchPrefix);
+        fix.put("createBranch", fixCreateBranch);
+        fix.put("buildEnabled", fixBuildEnabled);
+        fix.put("buildCommand", fixBuildCommand);
+        fix.put("buildTimeoutMs", fixBuildTimeoutMs);
+        fix.put("maxTokens", fixMaxTokens);
+        fix.put("temperature", fixTemperature);
+        config.put("fix", fix);
+    }
+
     public void updateConfig(String section, Map<String, Object> sectionConfig) {
         config.put(section, sectionConfig);
         saveToFile();
