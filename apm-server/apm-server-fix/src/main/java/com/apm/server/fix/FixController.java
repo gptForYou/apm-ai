@@ -27,15 +27,18 @@ public class FixController {
 
     private final CodeAgentService codeAgent;
     private final FixPipeline pipeline;
+    private final GitService gitService;
     private final TraceStorage traceStorage;
 
     /** 提案存储 */
     private final ConcurrentHashMap<String, FixProposal> proposals = new ConcurrentHashMap<>();
     private final AtomicLong idGen = new AtomicLong();
 
-    public FixController(CodeAgentService codeAgent, FixPipeline pipeline, TraceStorage traceStorage) {
+    public FixController(CodeAgentService codeAgent, FixPipeline pipeline,
+                         GitService gitService, TraceStorage traceStorage) {
         this.codeAgent = codeAgent;
         this.pipeline = pipeline;
+        this.gitService = gitService;
         this.traceStorage = traceStorage;
     }
 
@@ -217,34 +220,6 @@ public class FixController {
      * 辅助方法：确保仓库就绪
      */
     private File ensureRepo(String repoUrl, String branch) throws Exception {
-        File cacheDir = new File("./git-cache");
-        cacheDir.mkdirs();
-        String repoName = repoUrl.replaceAll(".*[/\\\\]", "").replaceAll("\\.git$", "");
-        File repoDir = new File(cacheDir, repoName);
-
-        if (repoDir.exists() && new File(repoDir, ".git").isDirectory()) {
-            try {
-                ProcessBuilder pb = new ProcessBuilder("bash", "-c", "git pull --ff-only");
-                pb.directory(repoDir);
-                pb.redirectErrorStream(true);
-                Process p = pb.start();
-                p.waitFor(30, java.util.concurrent.TimeUnit.SECONDS);
-            } catch (Exception e) {
-                log.warn("[Fix] Pull failed: {}", e.getMessage());
-            }
-            return repoDir;
-        }
-
-        // clone
-        ProcessBuilder pb = new ProcessBuilder("bash", "-c",
-                "git clone --depth 1 " + repoUrl + " " + repoDir.getAbsolutePath());
-        pb.redirectErrorStream(true);
-        Process p = pb.start();
-        String output = new String(p.getInputStream().readAllBytes());
-        boolean ok = p.waitFor(60, java.util.concurrent.TimeUnit.SECONDS);
-        if (!ok || p.exitValue() != 0) {
-            throw new RuntimeException("Clone failed: " + output);
-        }
-        return repoDir;
+        return gitService.ensureRepository(repoUrl, branch);
     }
 }

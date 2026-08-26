@@ -242,9 +242,14 @@
               </a-col>
             </a-row>
             <a-row :gutter="24">
+              <a-col :span="16">
+                <a-form-item label="仓库地址 (HTTPS)">
+                  <a-input v-model:value="config.fix.repoUrl" placeholder="https://gitee.com/user/repo.git" />
+                </a-form-item>
+              </a-col>
               <a-col :span="8">
-                <a-form-item label="编译超时 (ms)">
-                  <a-input-number v-model:value="config.fix.buildTimeoutMs" :min="30000" :max="300000" :step="30000" style="width: 100%" />
+                <a-form-item label="认证令牌 (Token)">
+                  <a-input-password v-model:value="config.fix.token" placeholder="Gitee/GitHub Personal Access Token" />
                 </a-form-item>
               </a-col>
             </a-row>
@@ -414,6 +419,7 @@ const config = reactive({
   fix: {
     enabled: false,
     repoUrl: '',
+    token: '',
     defaultBranch: 'main',
     branchPrefix: 'fix/apm-ai',
     createBranch: true,

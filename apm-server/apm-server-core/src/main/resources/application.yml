@@ -63,6 +63,7 @@ apm:
     git:
       cache-dir: ./git-cache
       default-branch: main
+      token:                # 仓库认证令牌（Gitee/GitHub/GitLab Personal Access Token）
       clone-timeout-ms: 60000
       pull-timeout-ms: 30000
     build:

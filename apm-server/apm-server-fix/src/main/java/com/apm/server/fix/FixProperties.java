@@ -33,6 +33,7 @@ public class FixProperties {
     public static class Git {
         private String cacheDir = "./git-cache";
         private String defaultBranch = "main";
+        private String token = "";
         private long cloneTimeoutMs = 60000;
         private long pullTimeoutMs = 30000;
 
@@ -40,6 +41,8 @@ public class FixProperties {
         public void setCacheDir(String cacheDir) { this.cacheDir = cacheDir; }
         public String getDefaultBranch() { return defaultBranch; }
         public void setDefaultBranch(String defaultBranch) { this.defaultBranch = defaultBranch; }
+        public String getToken() { return token; }
+        public void setToken(String token) { this.token = token; }
         public long getCloneTimeoutMs() { return cloneTimeoutMs; }
         public void setCloneTimeoutMs(long cloneTimeoutMs) { this.cloneTimeoutMs = cloneTimeoutMs; }
         public long getPullTimeoutMs() { return pullTimeoutMs; }

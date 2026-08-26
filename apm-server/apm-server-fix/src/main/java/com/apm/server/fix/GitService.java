@@ -45,11 +45,12 @@ public class GitService {
         log.info("[Git] Cloning {} branch={} to {}", repoUrl, branch, targetDir.getAbsolutePath());
         Files.createDirectories(targetDir.toPath().getParent());
 
+        String authUrl = injectToken(repoUrl);
         StringBuilder cmd = new StringBuilder("git clone --depth 1");
         if (branch != null && !branch.isEmpty()) {
             cmd.append(" -b ").append(branch);
         }
-        cmd.append(" ").append(repoUrl).append(" ").append(targetDir.getAbsolutePath());
+        cmd.append(" ").append(authUrl).append(" ").append(targetDir.getAbsolutePath());
 
         exec(cmd.toString(), targetDir.getParentFile());
         log.info("[Git] Clone complete: {}", targetDir.getAbsolutePath());
@@ -109,7 +110,13 @@ public class GitService {
         String commitId = exec("git rev-parse HEAD", repoDir).trim();
         log.info("[Git] Committed: {}", commitId);
 
-        exec("git push origin " + branch, repoDir);
+        // push 使用 token 认证：设置 extraHeader 注入 Authorization
+        String token = props.getGit().getToken();
+        if (token != null && !token.isEmpty()) {
+            exec("git -c http.extraHeader=\"Authorization: Basic " + token + "\" push origin " + branch, repoDir);
+        } else {
+            exec("git push origin " + branch, repoDir);
+        }
         log.info("[Git] Pushed to origin/{}", branch);
 
         return commitId;
@@ -139,6 +146,19 @@ public class GitService {
 
     private boolean isGitRepo(File dir) {
         return new File(dir, ".git").isDirectory();
+    }
+
+    /**
+     * 在仓库 URL 中注入 token 认证信息
+     * https://gitee.com/user/repo.git → https://token@gitee.com/user/repo.git
+     */
+    private String injectToken(String repoUrl) {
+        String token = props.getGit().getToken();
+        if (token == null || token.isEmpty()) {
+            return repoUrl;
+        }
+        // 替换 https:// 为 https://token@
+        return repoUrl.replaceFirst("https://", "https://" + token + "@");
     }
 
     /**

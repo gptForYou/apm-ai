@@ -87,6 +87,8 @@ public class SystemConfigService {
     private boolean fixEnabled;
     @Value("${apm.fix.git.default-branch:main}")
     private String fixDefaultBranch;
+    @Value("${apm.fix.git.token:}")
+    private String fixToken;
     @Value("${apm.fix.push.branch-prefix:fix/apm-ai}")
     private String fixBranchPrefix;
     @Value("${apm.fix.push.create-branch:true}")
@@ -154,6 +156,7 @@ public class SystemConfigService {
         Map<String, Object> fix = new LinkedHashMap<>();
         fix.put("enabled", fixEnabled);
         fix.put("repoUrl", "");
+        fix.put("token", maskKey(fixToken));
         fix.put("defaultBranch", fixDefaultBranch);
         fix.put("branchPrefix", fixBranchPrefix);
         fix.put("createBranch", fixCreateBranch);
