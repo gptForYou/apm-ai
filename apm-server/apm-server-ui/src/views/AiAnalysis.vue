@@ -90,8 +90,8 @@
                       <i class="fas fa-brain" style="color: #00d2ff"></i>
                     </a-button>
                   </a-tooltip>
-                  <a-tooltip title="AI 修复建议">
-                    <a-button type="link" size="small" @click="fixSingle(record)" :loading="record._fixing">
+                  <a-tooltip title="AI 修复代码">
+                    <a-button type="link" size="small" @click="openFixModal(record)" :loading="record._fixing">
                       <i class="fas fa-wrench" style="color: #00e676"></i>
                     </a-button>
                   </a-tooltip>
@@ -296,6 +296,9 @@
         </div>
       </template>
     </a-modal>
+
+    <!-- AI 修复弹框 -->
+    <AiFixModal v-model:open="fixModalVisible" :logRecord="fixLogRecord" @fixed="onFixDone" />
   </div>
 </template>
 
@@ -304,6 +307,7 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import { message } from 'ant-design-vue'
 import axios from 'axios'
 import dayjs from 'dayjs'
+import AiFixModal from './AiFixModal.vue'
 
 const activeTab = ref('analyze')
 const services = ref([])
@@ -506,6 +510,19 @@ async function analyzeSingle(record) {
 }
 
 // ==================== 单条修复建议 ====================
+
+const fixModalVisible = ref(false)
+const fixLogRecord = ref(null)
+
+function openFixModal(record) {
+  fixLogRecord.value = record
+  fixModalVisible.value = true
+}
+
+function onFixDone(result) {
+  fixModalVisible.value = false
+  message.success('修复已推送到仓库: ' + (result.branch || ''))
+}
 
 async function fixSingle(record) {
   record._fixing = true

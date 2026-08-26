@@ -20,6 +20,7 @@
         <module>apm-server-storage/storage-mysql</module>
         <module>apm-server-core</module>
         <module>apm-server-ai</module>
+        <module>apm-server-fix</module>
     </modules>
 
     <profiles>

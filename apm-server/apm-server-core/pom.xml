@@ -71,6 +71,12 @@
             <groupId>com.apm</groupId>
             <artifactId>apm-server-ai</artifactId>
         </dependency>
+
+        <!-- AI Fix Engine (optional, activated by apm.fix.enabled=true) -->
+        <dependency>
+            <groupId>com.apm</groupId>
+            <artifactId>apm-server-fix</artifactId>
+        </dependency>
     </dependencies>
 
     <profiles>

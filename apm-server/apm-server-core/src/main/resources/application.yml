@@ -58,6 +58,24 @@ apm:
     enabled: true          # 开启定时数据清理
     retentionDays: 7       # 保留最近 7 天数据
     cleanupIntervalHours: 6 # 每 6 小时执行一次清理
+  fix:
+    enabled: false          # AI 自动修复（需配置代码仓库地址后开启）
+    git:
+      cache-dir: ./git-cache
+      default-branch: main
+      clone-timeout-ms: 60000
+      pull-timeout-ms: 30000
+    build:
+      enabled: true
+      command: mvn compile -q -DskipTests
+      timeout-ms: 120000
+    push:
+      auto-push: true
+      create-branch: true
+      branch-prefix: fix/apm-ai
+    agent:
+      max-tokens: 4096
+      temperature: 0.1
 
 mybatis-plus:
   mapper-locations: classpath*:mapper/*.xml

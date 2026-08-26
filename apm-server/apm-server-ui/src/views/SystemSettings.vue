@@ -178,6 +178,100 @@
         </a-card>
       </a-tab-pane>
 
+      <!-- ==================== AI 修复配置 ==================== -->
+      <a-tab-pane key="fix" tab="AI 修复">
+        <a-card title="代码仓库配置" :bordered="true" style="margin-bottom: 16px">
+          <template #title>
+            <span><i class="fab fa-git-alt" style="margin-right: 8px; color: #f05032"></i>代码仓库配置</span>
+          </template>
+          <a-alert type="info" show-icon style="margin-bottom: 16px">
+            <template #message>代码仓库说明</template>
+            <template #description>
+              配置代码仓库地址后，AI 可自动拉取代码、定位问题、生成修复方案并推送修复分支。
+              支持 HTTPS 协议的 Git 仓库（GitHub / Gitee / GitLab 等）。
+            </template>
+          </a-alert>
+          <a-form layout="vertical" :model="config.fix">
+            <a-row :gutter="24">
+              <a-col :span="8">
+                <a-form-item label="启用 AI 修复">
+                  <a-switch v-model:checked="config.fix.enabled" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="16">
+                <a-form-item label="仓库地址 (HTTPS)">
+                  <a-input v-model:value="config.fix.repoUrl" placeholder="https://gitee.com/user/repo.git" />
+                </a-form-item>
+              </a-col>
+            </a-row>
+            <a-row :gutter="24">
+              <a-col :span="8">
+                <a-form-item label="默认分支">
+                  <a-input v-model:value="config.fix.defaultBranch" placeholder="main" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="8">
+                <a-form-item label="修复分支前缀">
+                  <a-input v-model:value="config.fix.branchPrefix" placeholder="fix/apm-ai" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="8">
+                <a-form-item label="创建修复分支">
+                  <a-switch v-model:checked="config.fix.createBranch" />
+                </a-form-item>
+              </a-col>
+            </a-row>
+          </a-form>
+        </a-card>
+
+        <a-card title="编译配置" :bordered="true" style="margin-bottom: 16px">
+          <template #title>
+            <span><i class="fas fa-hammer" style="margin-right: 8px; color: #ffb74d"></i>编译配置</span>
+          </template>
+          <a-form layout="vertical" :model="config.fix">
+            <a-row :gutter="24">
+              <a-col :span="8">
+                <a-form-item label="修复后编译验证">
+                  <a-switch v-model:checked="config.fix.buildEnabled" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="16">
+                <a-form-item label="编译命令">
+                  <a-input v-model:value="config.fix.buildCommand" placeholder="mvn compile -q -DskipTests" />
+                </a-form-item>
+              </a-col>
+            </a-row>
+            <a-row :gutter="24">
+              <a-col :span="8">
+                <a-form-item label="编译超时 (ms)">
+                  <a-input-number v-model:value="config.fix.buildTimeoutMs" :min="30000" :max="300000" :step="30000" style="width: 100%" />
+                </a-form-item>
+              </a-col>
+            </a-row>
+          </a-form>
+        </a-card>
+
+        <a-card title="AI 参数" :bordered="true">
+          <template #title>
+            <span><i class="fas fa-brain" style="margin-right: 8px; color: #00d2ff"></i>AI 修复参数</span>
+          </template>
+          <a-form layout="vertical" :model="config.fix">
+            <a-row :gutter="24">
+              <a-col :span="8">
+                <a-form-item label="最大 Token 数">
+                  <a-input-number v-model:value="config.fix.maxTokens" :min="1024" :max="8192" :step="256" style="width: 100%" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="8">
+                <a-form-item label="Temperature">
+                  <a-slider v-model:value="config.fix.temperature" :min="0" :max="1" :step="0.05" :marks="{0:'精确',0.1:'推荐',0.5:'均衡'}" />
+                </a-form-item>
+              </a-col>
+            </a-row>
+          </a-form>
+        </a-card>
+      </a-tab-pane>
+
       <!-- ==================== Arthas 诊断配置 ==================== -->
       <a-tab-pane key="arthas" tab="Arthas 诊断">
         <a-card title="Arthas 连接配置" :bordered="true" style="margin-bottom: 16px">
@@ -316,6 +410,18 @@ const config = reactive({
     autoRateLimitPerMinute: 6,
     manualRateLimitPerMinute: 30,
     maxResults: 200
+  },
+  fix: {
+    enabled: false,
+    repoUrl: '',
+    defaultBranch: 'main',
+    branchPrefix: 'fix/apm-ai',
+    createBranch: true,
+    buildEnabled: true,
+    buildCommand: 'mvn compile -q -DskipTests',
+    buildTimeoutMs: 120000,
+    maxTokens: 4096,
+    temperature: 0.1
   }
 })
 
@@ -342,6 +448,7 @@ async function loadConfig() {
     if (data.ai) Object.assign(config.ai, data.ai)
     if (data.ttl) Object.assign(config.ttl, data.ttl)
     if (data.arthas) Object.assign(config.arthas, data.arthas)
+    if (data.fix) Object.assign(config.fix, data.fix)
   } catch (e) {
     // config endpoint may not exist yet, use defaults
   }
@@ -363,7 +470,8 @@ async function saveAll() {
     await axios.put('/api/config', {
       ai: { ...config.ai },
       ttl: { ...config.ttl },
-      arthas: { ...config.arthas }
+      arthas: { ...config.arthas },
+      fix: { ...config.fix }
     })
     saved.value = true
     message.success('配置已保存，重启服务后生效')

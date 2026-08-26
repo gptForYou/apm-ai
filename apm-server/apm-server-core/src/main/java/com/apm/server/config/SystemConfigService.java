@@ -82,6 +82,26 @@ public class SystemConfigService {
     @Value("${apm.diagnose.max-results:200}")
     private int diagnoseMaxResults;
 
+    // --- Fix defaults ---
+    @Value("${apm.fix.enabled:false}")
+    private boolean fixEnabled;
+    @Value("${apm.fix.git.default-branch:main}")
+    private String fixDefaultBranch;
+    @Value("${apm.fix.push.branch-prefix:fix/apm-ai}")
+    private String fixBranchPrefix;
+    @Value("${apm.fix.push.create-branch:true}")
+    private boolean fixCreateBranch;
+    @Value("${apm.fix.build.enabled:true}")
+    private boolean fixBuildEnabled;
+    @Value("${apm.fix.build.command:mvn compile -q -DskipTests}")
+    private String fixBuildCommand;
+    @Value("${apm.fix.build.timeout-ms:120000}")
+    private int fixBuildTimeoutMs;
+    @Value("${apm.fix.agent.max-tokens:4096}")
+    private int fixMaxTokens;
+    @Value("${apm.fix.agent.temperature:0.1}")
+    private double fixTemperature;
+
     @PostConstruct
     public void init() {
         configFile = new File(CONFIG_FILE);
@@ -130,6 +150,19 @@ public class SystemConfigService {
         arthas.put("manualRateLimitPerMinute", diagnoseManualRateLimit);
         arthas.put("maxResults", diagnoseMaxResults);
         config.put("arthas", arthas);
+
+        Map<String, Object> fix = new LinkedHashMap<>();
+        fix.put("enabled", fixEnabled);
+        fix.put("repoUrl", "");
+        fix.put("defaultBranch", fixDefaultBranch);
+        fix.put("branchPrefix", fixBranchPrefix);
+        fix.put("createBranch", fixCreateBranch);
+        fix.put("buildEnabled", fixBuildEnabled);
+        fix.put("buildCommand", fixBuildCommand);
+        fix.put("buildTimeoutMs", fixBuildTimeoutMs);
+        fix.put("maxTokens", fixMaxTokens);
+        fix.put("temperature", fixTemperature);
+        config.put("fix", fix);
 
         saveToFile();
     }

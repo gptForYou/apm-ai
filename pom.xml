@@ -109,6 +109,11 @@
                 <artifactId>apm-server-ai</artifactId>
                 <version>${project.version}</version>
             </dependency>
+            <dependency>
+                <groupId>com.apm</groupId>
+                <artifactId>apm-server-fix</artifactId>
+                <version>${project.version}</version>
+            </dependency>
 
             <!-- JSONP：opensearch-java 需 jakarta.json-api 2.x（jakarta 包名）。
                  Spring Boot BOM 默认把 jakarta.json-api 管到 1.1.6（javax 包名旧版），
