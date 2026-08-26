@@ -206,6 +206,11 @@
             </a-row>
             <a-row :gutter="24">
               <a-col :span="8">
+                <a-form-item label="认证令牌 (Token)">
+                  <a-input-password v-model:value="config.fix.token" placeholder="Gitee/GitHub Personal Access Token" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="8">
                 <a-form-item label="默认分支">
                   <a-input v-model:value="config.fix.defaultBranch" placeholder="main" />
                 </a-form-item>
@@ -215,6 +220,8 @@
                   <a-input v-model:value="config.fix.branchPrefix" placeholder="fix/apm-ai" />
                 </a-form-item>
               </a-col>
+            </a-row>
+            <a-row :gutter="24">
               <a-col :span="8">
                 <a-form-item label="创建修复分支">
                   <a-switch v-model:checked="config.fix.createBranch" />
@@ -242,14 +249,9 @@
               </a-col>
             </a-row>
             <a-row :gutter="24">
-              <a-col :span="16">
-                <a-form-item label="仓库地址 (HTTPS)">
-                  <a-input v-model:value="config.fix.repoUrl" placeholder="https://gitee.com/user/repo.git" />
-                </a-form-item>
-              </a-col>
               <a-col :span="8">
-                <a-form-item label="认证令牌 (Token)">
-                  <a-input-password v-model:value="config.fix.token" placeholder="Gitee/GitHub Personal Access Token" />
+                <a-form-item label="编译超时 (ms)">
+                  <a-input-number v-model:value="config.fix.buildTimeoutMs" :min="30000" :max="300000" :step="30000" style="width: 100%" />
                 </a-form-item>
               </a-col>
             </a-row>
