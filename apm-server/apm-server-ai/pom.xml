@@ -35,6 +35,11 @@
         <!-- Jackson (JSON) — already transitive via spring-boot-starter-web -->
     </dependencies>
 
+    <properties>
+        <maven.compiler.source>11</maven.compiler.source>
+        <maven.compiler.target>11</maven.compiler.target>
+    </properties>
+
     <build>
         <plugins>
             <!-- 作为库模块由 apm-all-in-one 统一打包，跳过 repackage -->
