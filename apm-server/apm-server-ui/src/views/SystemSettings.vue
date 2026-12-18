@@ -13,34 +13,69 @@
     <a-tabs v-model:activeKey="activeTab" type="card">
       <!-- ==================== AI 配置 ==================== -->
       <a-tab-pane key="ai" tab="AI 智能分析">
-        <a-card title="LLM 连接配置" :bordered="true" style="margin-bottom: 16px">
+        <a-card title="模型服务配置" :bordered="true" style="margin-bottom: 16px">
           <template #title>
-            <span><i class="fas fa-robot" style="margin-right: 8px; color: #00d2ff"></i>LLM 连接配置</span>
+            <span><i class="fas fa-robot" style="margin-right: 8px; color: #00d2ff"></i>模型服务配置</span>
+          </template>
+          <template #extra>
+            <a-space>
+              <a-tag v-if="connectionStatus === 'ok'" color="green">
+                <i class="fas fa-check" style="margin-right: 4px"></i>连接正常
+              </a-tag>
+              <a-tag v-else-if="connectionStatus === 'fail'" color="red">
+                <i class="fas fa-times" style="margin-right: 4px"></i>连接失败
+              </a-tag>
+              <a-button size="small" :loading="testing" @click="testConnection">
+                <i class="fas fa-plug" style="margin-right: 4px"></i>测试连接
+              </a-button>
+            </a-space>
           </template>
           <a-form layout="vertical" :model="config.ai">
             <a-row :gutter="24">
               <a-col :span="12">
-                <a-form-item label="启用 AI 分析">
-                  <a-switch v-model:checked="config.ai.enabled" />
+                <a-form-item label="模型服务商">
+                  <a-select v-model:value="provider" style="width: 100%" @change="onProviderChange">
+                    <a-select-option v-for="p in providerPresets" :key="p.key" :value="p.key">
+                      {{ p.label }}
+                    </a-select-option>
+                  </a-select>
                 </a-form-item>
               </a-col>
               <a-col :span="12">
-                <a-form-item label="模型">
-                  <a-select v-model:value="config.ai.model" style="width: 100%">
-                    <a-select-option value="qwen-plus">通义千问 qwen-plus</a-select-option>
-                    <a-select-option value="qwen-turbo">通义千问 qwen-turbo</a-select-option>
-                    <a-select-option value="gpt-4o">GPT-4o</a-select-option>
-                    <a-select-option value="gpt-4o-mini">GPT-4o Mini</a-select-option>
-                    <a-select-option value="deepseek-chat">DeepSeek Chat</a-select-option>
-                    <a-select-option value="claude-3-5-sonnet">Claude 3.5 Sonnet</a-select-option>
-                  </a-select>
+                <a-form-item label="启用 AI 分析">
+                  <a-switch v-model:checked="config.ai.enabled" />
+                  <span class="field-hint" style="margin-left: 8px">关闭后 AI 接口不可用</span>
+                </a-form-item>
+              </a-col>
+            </a-row>
+            <a-row :gutter="24">
+              <a-col :span="24">
+                <a-form-item label="模型 ID">
+                  <a-auto-complete
+                    v-model:value="config.ai.model"
+                    :options="modelOptions"
+                    :title="config.ai.model"
+                    placeholder="选择或输入模型 ID，如 qwen-plus"
+                    style="width: 100%"
+                    :filter-option="filterModelOption"
+                  />
+                  <div class="field-hint">
+                    共 {{ modelOptions.length }} 个模型，支持搜索或手动输入；实际可用性以厂商控制台为准
+                  </div>
                 </a-form-item>
               </a-col>
             </a-row>
             <a-row :gutter="24">
               <a-col :span="16">
-                <a-form-item label="API 端点">
-                  <a-input v-model:value="config.ai.endpoint" placeholder="https://api.example.com/v1/chat/completions" />
+                <a-form-item label="Base URL">
+                  <a-input
+                    v-model:value="config.ai.baseUrl"
+                    placeholder="https://api.example.com/v1"
+                    @blur="normalizeBaseUrl"
+                  />
+                  <div class="field-hint">
+                    实际请求端点：<span class="mono">{{ resolvedEndpoint || '未配置' }}</span>
+                  </div>
                 </a-form-item>
               </a-col>
               <a-col :span="8">
@@ -50,6 +85,9 @@
                     placeholder="输入 API Key（保存后加密，界面仅显示脱敏值）"
                     autocomplete="off"
                   />
+                  <div class="field-hint">
+                    AES-GCM 加密保存；环境变量 <span class="mono">DASHSCOPE_API_KEY</span> 优先级更高
+                  </div>
                 </a-form-item>
               </a-col>
             </a-row>
@@ -70,6 +108,36 @@
                 </a-form-item>
               </a-col>
             </a-row>
+            <a-alert
+              v-if="provider === 'ollama'"
+              type="info"
+              show-icon
+              style="margin-top: 4px"
+            >
+              <template #message>本地 Ollama 无需 API Key</template>
+              <template #description>
+                请确认本机已启动 Ollama，并提前执行 <span class="mono">ollama pull 模型名</span>。Base URL 通常为
+                <span class="mono">http://localhost:11434/v1</span>。
+              </template>
+            </a-alert>
+            <a-alert
+              v-if="isFreeModel"
+              type="warning"
+              show-icon
+              style="margin-top: 12px"
+              message="当前为免费/限时免费模型"
+            >
+              <template #description>
+                免费模型可能因全局额度被限流（HTTP 429），建议切换付费模型或稍后重试。
+              </template>
+            </a-alert>
+            <a-alert
+              v-if="connectionStatus === 'fail' && connectionError"
+              type="error"
+              show-icon
+              style="margin-top: 12px"
+              :message="'连接失败：' + connectionError"
+            />
           </a-form>
         </a-card>
 
@@ -389,7 +457,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import axios from 'axios'
 import { message } from 'ant-design-vue'
 
@@ -397,11 +465,433 @@ const activeTab = ref('ai')
 const saving = ref(false)
 const saved = ref(false)
 const storageType = ref('opensearch')
+const provider = ref('dashscope')
+const testing = ref(false)
+const connectionStatus = ref('')
+const connectionError = ref('')
+
+const modelIds = (...ids) => ids.map(id => ({ value: id, label: id }))
+const chatModel = (id, note) => ({ value: id, label: note ? `${id}（${note}）` : id })
+
+const providerPresets = [
+  {
+    key: 'dashscope',
+    label: '阿里云百炼（DashScope）',
+    baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    models: modelIds(
+      'qwen4-max', 'qwen4-35b-a3b',
+      'qwen3.8-max', 'qwen3.8-flash', 'qwen3.8-27b', 'qwen3.8-2.4t-a95b',
+      'qwen3.7-max', 'qwen3.7-plus', 'qwen3.7-flash',
+      'qwen3.6-plus', 'qwen3.6-flash', 'qwen3.6-27b', 'qwen3.6-35b-a3b',
+      'qwen3.5-plus', 'qwen3.5-flash', 'qwen3.5-397b-a17b', 'qwen3.5-122b-a10b',
+      'qwen3.5-27b', 'qwen3.5-35b-a3b',
+      'qwen-max', 'qwen-plus', 'qwen-flash', 'qwen-long',
+      'qwen-plus-character', 'qwen-plus-character-ja', 'qwen-flash-character',
+      'qwen3-coder-flash', 'qwen-mt-uni', 'qwen-mt-plus', 'qwen-mt-flash', 'qwen-mt-lite',
+      'qwen-doc-turbo', 'qwen-deep-research',
+      'tongyi-intent-detect-v3', 'tongyi-xiaomi-analysis-flash', 'tongyi-xiaomi-analysis-pro',
+      'deepseek-v4-pro', 'deepseek-v4.1-flash', 'deepseek-r1-distill-qwen-1.5b',
+      'kimi-k3.1-pro', 'kimi-k3', 'kimi-k2.7-code', 'kimi-k2.6', 'kimi-k2.5',
+      'glm-5.4', 'glm-5.3', 'glm-5.2', 'glm-5.2-fast-preview', 'glm-5.1', 'glm-5',
+      'MiniMax/MiniMax-M4', 'MiniMax/MiniMax-M3.1-Flash', 'MiniMax/MiniMax-M3',
+      'MiniMax/MiniMax-M2.7', 'MiniMax/MiniMax-M2.5', 'MiniMax/MiniMax-M2.1',
+      'xiaomi/mimo-v2.6-pro-ultraspeed', 'xiaomi/mimo-v2.5-pro',
+      'stepfun/step-5', 'stepfun/step-5-preview', 'stepfun/step-3.7-flash',
+      'siliconflow/deepseek-r1-0528', 'siliconflow/deepseek-v3.2',
+      'siliconflow/deepseek-v3-0324', 'siliconflow/deepseek-v3.1-terminus',
+      'vanchin/deepseek-r1', 'vanchin/deepseek-v3', 'vanchin/deepseek-v3.1-terminus',
+      'vanchin/deepseek-v3.2-think', 'vanchin/deepseek-v4-pro', 'vanchin/deepseek-v4.1-flash',
+      'ZHIPU/GLM-5.4', 'ZHIPU/GLM-5.3', 'ZHIPU/GLM-5.3-Flash', 'ZHIPU/GLM-5.3-FlashX',
+      'ZHIPU/GLM-5.2', 'ZHIPU/GLM-5.1', 'ZHIPU/GLM-5',
+      'kimi/kimi-k3.1-pro', 'kimi/kimi-k3.1-pro-highspeed', 'kimi/kimi-k3',
+      'kimi/kimi-k2.7-code', 'kimi/kimi-k2.7-code-highspeed', 'kimi/kimi-k2.6',
+      'unisound/unisound-u2', 'antdigital/Ling-3.1-flash', 'antdigital/ling-3.2-air',
+      'Xing/Xing4.1-Preview'
+    )
+  },
+  {
+    key: 'openai',
+    label: 'OpenAI',
+    baseUrl: 'https://api.openai.com/v1',
+    models: modelIds(
+      'gpt-6.2-astra', 'gpt-6.2-sol',
+      'gpt-6.1-terra', 'gpt-6.1-sol',
+      'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna',
+      'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna',
+      'gpt-5.5',
+      'gpt-4.1', 'gpt-4.1-mini', 'gpt-4.1-nano',
+      'gpt-4o', 'gpt-4o-mini',
+      'o4-mini'
+    )
+  },
+  {
+    key: 'anthropic',
+    label: 'Anthropic（Claude）',
+    baseUrl: 'https://api.anthropic.com/v1',
+    models: modelIds(
+      'claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5',
+      'claude-mythos-5-2', 'claude-fable-5-1', 'claude-mythos-5-1',
+      'claude-fable-5', 'claude-mythos-5', 'claude-opus-5',
+      'claude-opus-4-8', 'claude-opus-4-7', 'claude-opus-4-6', 'claude-opus-4-5',
+      'claude-opus-4-1', 'claude-opus-4',
+      'claude-sonnet-5', 'claude-sonnet-4-6', 'claude-sonnet-4-5', 'claude-sonnet-4',
+      'claude-haiku-4-5'
+    )
+  },
+  {
+    key: 'gemini',
+    label: 'Google Gemini',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    models: modelIds(
+      'gemini-4-neon', 'gemini-4-hydrogen', 'gemini-4-argon', 'gemini-4-carbon',
+      'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite',
+      'gemini-3.1-pro-preview', 'gemini-3.1-flash-lite',
+      'gemini-omni-1.2-flash', 'gemini-omni-1.1-flash',
+      'gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-2.5-flash-lite',
+      'gemini-flash-latest'
+    )
+  },
+  {
+    key: 'deepseek',
+    label: 'DeepSeek',
+    baseUrl: 'https://api.deepseek.com/v1',
+    models: [
+      chatModel('deepseek-flash', '推荐'),
+      chatModel('deepseek-v4-pro'),
+      chatModel('deepseek-v4-flash', '兼容别名'),
+      chatModel('deepseek-v4-flash-vision-exp', '兼容别名')
+    ]
+  },
+  {
+    key: 'xai',
+    label: 'xAI（Grok）',
+    baseUrl: 'https://api.x.ai/v1',
+    models: modelIds(
+      'grok-4.7', 'grok-4.6', 'grok-4.5', 'grok-4.3',
+      'grok-4.20', 'grok-4.20-multi-agent', 'grok-build-0.1'
+    )
+  },
+  {
+    key: 'moonshot',
+    label: 'Moonshot（Kimi）',
+    baseUrl: 'https://api.moonshot.cn/v1',
+    models: [
+      chatModel('kimi-k3.1-pro', '旗舰'),
+      chatModel('kimi-k3.1-pro-highspeed', '高速'),
+      chatModel('kimi-k3'),
+      chatModel('kimi-k2.7-code', '旧版，部分账号'),
+      chatModel('kimi-k2.7-code-highspeed', '旧版，部分账号'),
+      chatModel('kimi-k2.6', '旧版，部分账号')
+    ]
+  },
+  {
+    key: 'mistral',
+    label: 'Mistral AI',
+    baseUrl: 'https://api.mistral.ai/v1',
+    models: [
+      chatModel('mistral-large-4', '旗舰'),
+      chatModel('mistral-large-latest', '别名'),
+      chatModel('mistral-large-3'),
+      chatModel('mistral-medium-3.5'),
+      chatModel('mistral-medium-latest', '别名'),
+      chatModel('mistral-small-4'),
+      chatModel('mistral-small-latest', '别名'),
+      chatModel('mistral-small-3.2'),
+      chatModel('ministral-3b'),
+      chatModel('ministral-8b'),
+      chatModel('ministral-14b'),
+      chatModel('magistral-medium-latest'),
+      chatModel('magistral-small-latest'),
+      chatModel('codestral-2508'),
+      chatModel('codestral-latest', '别名'),
+      chatModel('devstral-2512', 'Devstral 2'),
+      chatModel('devstral-small-2'),
+      chatModel('devstral-latest', '别名'),
+      chatModel('pixtral-large-latest'),
+      chatModel('open-mistral-nemo')
+    ]
+  },
+  {
+    key: 'zhipu',
+    label: '智谱 AI',
+    baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+    models: modelIds(
+      'glm-5.4', 'glm-5.3', 'glm-5.3-flash', 'glm-5.3-flashx', 'glm-5.3-flashx-legal',
+      'glm-5.2', 'glm-5.1', 'glm-5v-turbo', 'glm-5-turbo', 'glm-5',
+      'glm-4.7-flashx', 'glm-4.7', 'autoglm-phone', 'glm-4.6v', 'glm-4.6',
+      'glm-4.5-air', 'glm-4.5-airx', 'glm-4.5', 'glm-4.1v-thinking-flashx', 'glm-4-long',
+      'glm-4-flashx-250414', 'glm-4.7-flash', 'glm-4.6v-flash', 'glm-4.5-flash',
+      'glm-4.1v-thinking-flash', 'glm-4-flash-250414'
+    )
+  },
+  {
+    key: 'cohere',
+    label: 'Cohere',
+    baseUrl: 'https://api.cohere.ai/compatibility/v1',
+    models: modelIds(
+      'command-a-plus-05-2026', 'command-a-03-2025',
+      'command-a-reasoning-08-2025', 'command-a-vision-07-2025',
+      'command-a-translate-08-2025',
+      'command-r-08-2024', 'command-r-plus-08-2024', 'command-r7b-12-2024',
+      'north-small-translate-1.0', 'north-mini-code-1.0',
+      'tiny-aya-global', 'tiny-aya-earth', 'tiny-aya-fire', 'tiny-aya-water',
+      'c4ai-aya-expanse-32b', 'c4ai-aya-vision-32b'
+    )
+  },
+  {
+    key: 'perplexity',
+    label: 'Perplexity',
+    baseUrl: 'https://api.perplexity.ai',
+    models: modelIds(
+      'sonar', 'sonar-pro', 'sonar-reasoning', 'sonar-reasoning-pro',
+      'sonar-deep-research', 'pplx-decider-v1.3', 'pplx-decider-flash-v1.3'
+    )
+  },
+  {
+    key: 'groq',
+    label: 'Groq',
+    baseUrl: 'https://api.groq.com/openai/v1',
+    models: [
+      chatModel('openai/gpt-oss-120b', '推荐'),
+      chatModel('openai/gpt-oss-20b'),
+      chatModel('openai/gpt-oss-safeguard-20b'),
+      chatModel('qwen/qwen3.6-27b'),
+      chatModel('llama-3.3-70b-versatile', 'Enterprise'),
+      chatModel('gemma2-9b-it')
+    ]
+  },
+  {
+    key: 'qiniu',
+    label: '七牛云 AI（聚合）',
+    baseUrl: 'https://api.qnaigc.com/v1',
+    models: modelIds(
+      'bytedance/doubao-seed-2-1-lite', 'bytedance/doubao-seed-2-1-pro', 'bytedance/doubao-seed-2-1-turbo',
+      'deepseek/deepseek-v4.1-flash', 'deepseek/deepseek-v4.1-flash-1017', 'deepseek/deepseek-v4.1-flash-1214',
+      'deepseek/deepseek-v4-flash', 'deepseek/deepseek-v4-flash-202605', 'deepseek/deepseek-v4-flash-20260731',
+      'deepseek/deepseek-v4-flash-vision-exp', 'deepseek/deepseek-v4-pro', 'deepseek/deepseek-v4-pro-0813',
+      'deepseek/deepseek-v4-pro-202606',
+      'doubao-1.5-pro-32k', 'doubao-1.5-vision-pro', 'doubao-seed-1.6', 'doubao-seed-1.6-flash',
+      'doubao-seed-1.6-thinking', 'doubao-seed-2.0-code', 'doubao-seed-2.0-lite', 'doubao-seed-2.0-mini',
+      'doubao-seed-2.0-pro', 'glm-4.5', 'kimi-k2', 'meituan/longcat-flash-lite',
+      'minimax/minimax-m2', 'minimax/minimax-m2.1', 'minimax/minimax-m2.5',
+      'minimax/minimax-m2.5-highspeed', 'minimax/minimax-m2.7', 'minimax/minimax-m3',
+      'minimax/minimax-m3.1-flash', 'minimax/minimax-m4', 'MiniMax-M1',
+      'moonshotai/kimi-k2.5', 'moonshotai/kimi-k2.6', 'moonshotai/kimi-k2.7-code',
+      'moonshotai/kimi-k2-thinking', 'moonshotai/kimi-k3', 'moonshotai/kimi-k3.1-pro',
+      'moonshotai/kimi-k3.1-pro-highspeed', chatModel('moonshotai/kimi-k3-free', '免费，可能限流'),
+      chatModel('nvidia/nemotron-3-ultra-550b-a55b0-free', '免费，可能限流'),
+      chatModel('qiniu/conatus-free', '限时免费，可能限流'),
+      'qwen/qwen3.5-plus', 'qwen/qwen3.6-27b', 'qwen/qwen3.6-plus',
+      'qwen/qwen3.7-flash', 'qwen/qwen3.7-max', 'qwen/qwen3.7-plus',
+      'qwen/qwen3.8-flash-next', 'qwen/qwen3.8-max', 'qwen/qwen3.8-omni-flash', 'qwen/qwen4-max',
+      'qwen2.5-vl-72b-instruct', 'qwen3.5-397b-a17b',
+      'qwen3-235b-a22b', 'qwen3-235b-a22b-instruct-2507', 'qwen3-235b-a22b-thinking-2507',
+      'qwen3-30b-a3b', 'qwen3-30b-a3b-instruct-2507', 'qwen3-30b-a3b-thinking-2507',
+      'qwen3-32b', 'qwen3-coder-480b-a35b-instruct', 'qwen3-max', 'qwen3-max-preview',
+      'qwen3-next-80b-a3b-instruct', 'qwen3-next-80b-a3b-thinking', 'qwen3-vl-30b-a3b-thinking',
+      'qwen-max-2025-01-25', 'qwen-turbo', 'qwen-vl-max-2025-01-25',
+      'sensenova/sensenova-6.8-flash', 'sensenova/sensenova-6.8-flash-lite',
+      'sensenova/sensenova-6.9-flash',
+      'stepfun/step-3.7-flash', 'stepfun/step-5',
+      'tencent/hy3-preview', 'tencent/hy4', 'tencent/hy4-flash', 'tencent/hy4-preview',
+      'xiaomi/mimo-v2.6-flash', 'xiaomi/mimo-v2.6-pro',
+      chatModel('z-ai/glm-4.5-air-free', '免费，可能限流'),
+      'z-ai/glm-4.6', 'z-ai/glm-4.7',
+      'z-ai/glm-5', 'z-ai/glm-5.1', 'z-ai/glm-5.2', 'z-ai/glm-5.3',
+      'z-ai/glm-5.3-flash', 'z-ai/glm-5.3-flashx', 'z-ai/glm-5.4'
+    )
+  },
+  {
+    key: 'sensenova',
+    label: 'SenseNova（商汤日日新）',
+    baseUrl: 'https://token.sensenova.cn/v1',
+    models: modelIds(
+      'sensenova-6.9-flash', 'sensenova-6.8-flash', 'sensenova-6.8-flash-lite',
+      'deepseek-flash', 'deepseek-v4-flash', 'deepseek-v4-pro',
+      'glm-5.2', 'kimi-k3'
+    )
+  },
+  {
+    key: 'volcengine',
+    label: '火山方舟（豆包）',
+    baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+    models: [
+      chatModel('doubao-seed-evolving', '推荐'),
+      chatModel('doubao-seed-2-2-turbo-261215'),
+      chatModel('coze-2-2-turbo-261215'),
+      chatModel('doubao-seed-2-1-pro-260915'),
+      chatModel('doubao-seed-2-1-lite-260915'),
+      chatModel('doubao-seed-2-1-turbo-260628'),
+      chatModel('deepseek-v4-1-flash-261214'),
+      chatModel('deepseek-v4-1-flash-economy-261214'),
+      chatModel('deepseek-v4-pro-ga-260813'),
+      chatModel('glm-5-4-261123'),
+      chatModel('kimi-k3-1-pro-261024'),
+      chatModel('doubao-seed-2-1-pro-260628'),
+      chatModel('doubao-seed-2-0-lite-260428'),
+      chatModel('doubao-seed-2-0-mini-260428'),
+      chatModel('doubao-seed-2-0-pro-260215', '即将下线'),
+      chatModel('doubao-seed-character-260628'),
+      chatModel('doubao-seed-character-251128'),
+      chatModel('doubao-seed-translation-250915'),
+      chatModel('deepseek-v4-1-flash-261017'),
+      chatModel('deepseek-v4-1-flash-260910'),
+      chatModel('deepseek-v4-1-flash-economy-261017'),
+      chatModel('deepseek-v4-flash-ga-260731'),
+      chatModel('glm-5-3-flash-260828'),
+      chatModel('glm-5-2-260617')
+    ]
+  },
+  {
+    key: 'ollama',
+    label: 'Ollama 本地',
+    baseUrl: 'http://localhost:11434/v1',
+    models: modelIds(
+      'qwen4:latest', 'qwen3.8:27b', 'qwen3.6:27b', 'qwen3.6:35b',
+      'qwen3.5:27b', 'qwen3.5:35b', 'qwen3.5:122b',
+      'qwen3:235b', 'qwen3:32b', 'qwen3:30b', 'qwen3:14b', 'qwen3:8b',
+      'qwen2.5:72b', 'qwen2.5:32b', 'qwen2.5:14b', 'qwen2.5:7b',
+      'qwen2.5-coder:32b', 'qwen2.5-coder:14b', 'qwen2.5-coder:7b',
+      'qwen3-coder:480b', 'qwen3-coder:30b', 'qwen3-coder-next:latest',
+      'qwen3-vl:235b', 'qwen3-vl:32b', 'qwen3-vl:8b',
+      'llama3.1:405b', 'llama3.1:70b', 'llama3.1:8b',
+      'llama3.2:3b', 'llama3.2:1b', 'llama3.3:70b',
+      'llama4:128x17b', 'llama4:16x17b',
+      'deepseek-r1:671b', 'deepseek-r1:70b', 'deepseek-r1:32b',
+      'deepseek-r1:14b', 'deepseek-r1:8b', 'deepseek-r1:7b', 'deepseek-r1:1.5b',
+      'deepseek-v3:671b', 'deepseek-v3.1:671b',
+      'deepseek-coder-v2:236b', 'deepseek-coder-v2:16b',
+      'gemma4:31b', 'gemma4:26b', 'gemma4:12b', 'gemma4:e4b', 'gemma4:e2b',
+      'gemma3:27b', 'gemma3:12b', 'gemma3:4b', 'gemma3:1b',
+      'gemma3n:e4b', 'gemma3n:e2b',
+      'mistral:7b', 'mistral-small:24b', 'mistral-small3.2:24b',
+      'mixtral:8x22b', 'mixtral:8x7b', 'magistral:24b',
+      'phi4:14b', 'phi4-mini:3.8b', 'phi4-reasoning:14b', 'phi3.5:3.8b',
+      'gpt-oss:120b', 'gpt-oss:20b',
+      'glm-4.7-flash:latest', 'glm4:9b',
+      'command-r:35b', 'command-r-plus:104b',
+      'nemotron-3-super:120b', 'nemotron-3-nano:30b', 'nemotron-3.5-lightning:30b',
+      'devstral-small-2:24b', 'devstral:24b',
+      'granite4.1:30b', 'granite4.1:8b', 'granite4.1:3b', 'granite4:latest',
+      'dolphin3:8b', 'lfm2.5-thinking:1.2b', 'exaone-deep:32b',
+      'olmo2:13b', 'olmo2:7b',
+      'smollm2:1.7b', 'smollm2:360m', 'smollm2:135m',
+      'internlm2:20b', 'internlm2:7b',
+      'yi:34b', 'yi:9b', 'yi:6b', 'yi-coder:9b', 'yi-coder:1.5b',
+      'codegemma:7b', 'codegemma:2b',
+      'starcoder2:15b', 'starcoder2:7b', 'starcoder2:3b',
+      'codellama:70b', 'codellama:34b', 'codellama:13b', 'codellama:7b'
+    )
+  },
+  {
+    key: 'custom',
+    label: '自定义（OpenAI 兼容）',
+    baseUrl: '',
+    models: []
+  }
+]
+
+const modelOptions = computed(() => {
+  const preset = providerPresets.find(p => p.key === provider.value)
+  const options = [...(preset?.models || [])]
+  const current = config.ai.model
+  if (current && !options.some(o => o.value === current)) {
+    options.unshift({ value: current, label: `${current}（当前）` })
+  }
+  return options
+})
+
+const resolvedEndpoint = computed(() => toEndpoint(config.ai.baseUrl))
+
+const isFreeModel = computed(() => {
+  const model = String(config.ai.model || '').toLowerCase()
+  return model.includes('free') || model.includes('conatus')
+})
+
+function filterModelOption(input, option) {
+  const text = String(input || '').toLowerCase()
+  return String(option.value || '').toLowerCase().includes(text)
+    || String(option.label || '').toLowerCase().includes(text)
+}
+
+function toBaseUrl(endpoint) {
+  if (!endpoint) return ''
+  return String(endpoint).trim().replace(/\/+$/, '').replace(/\/chat\/completions$/i, '')
+}
+
+function toEndpoint(baseUrl) {
+  if (!baseUrl) return ''
+  const value = String(baseUrl).trim().replace(/\/+$/, '')
+  if (!value) return ''
+  return /\/chat\/completions$/i.test(value) ? value : value + '/chat/completions'
+}
+
+function detectProvider(baseUrl) {
+  const normalized = String(baseUrl || '').replace(/\/+$/, '')
+  const preset = providerPresets.find(p => p.key !== 'custom'
+    && p.baseUrl && normalized.startsWith(p.baseUrl))
+  return preset ? preset.key : 'custom'
+}
+
+function onProviderChange(key) {
+  connectionStatus.value = ''
+  connectionError.value = ''
+  const preset = providerPresets.find(p => p.key === key)
+  if (!preset || key === 'custom') return
+  config.ai.baseUrl = preset.baseUrl
+  if (preset.models.length && !preset.models.some(m => m.value === config.ai.model)) {
+    config.ai.model = preset.models[0].value
+  } else if (!preset.models.length) {
+    config.ai.model = ''
+  }
+}
+
+function normalizeBaseUrl() {
+  config.ai.baseUrl = toBaseUrl(config.ai.baseUrl)
+}
+
+async function testConnection() {
+  const endpoint = resolvedEndpoint.value
+  if (!endpoint) {
+    message.warning('请先填写 Base URL')
+    return
+  }
+  if (!config.ai.model) {
+    message.warning('请先填写模型 ID')
+    return
+  }
+  testing.value = true
+  connectionStatus.value = ''
+  connectionError.value = ''
+  try {
+    const resp = await axios.post('/api/config/ai/test', {
+      endpoint,
+      apiKey: config.ai.apiKey,
+      model: config.ai.model,
+      timeoutMs: config.ai.timeoutMs
+    })
+    if (resp.data.connected) {
+      connectionStatus.value = 'ok'
+      message.success(`连接成功${resp.data.latencyMs != null ? `（${resp.data.latencyMs}ms）` : ''}`)
+    } else {
+      connectionStatus.value = 'fail'
+      connectionError.value = resp.data.error || '请检查 Base URL、模型 ID 和 API Key'
+      message.error('连接失败')
+    }
+  } catch (e) {
+    connectionStatus.value = 'fail'
+    connectionError.value = e.response?.data?.error || e.message
+    message.error('连接测试失败: ' + connectionError.value)
+  } finally {
+    testing.value = false
+  }
+}
 
 const config = reactive({
   ai: {
     enabled: true,
     endpoint: '',
+    baseUrl: '',
     apiKey: '',
     model: 'qwen-plus',
     timeoutMs: 60000,
@@ -461,7 +951,11 @@ async function loadConfig() {
   try {
     const resp = await axios.get('/api/config')
     const data = resp.data
-    if (data.ai) Object.assign(config.ai, data.ai)
+    if (data.ai) {
+      Object.assign(config.ai, data.ai)
+      config.ai.baseUrl = toBaseUrl(data.ai.endpoint || config.ai.endpoint)
+      provider.value = detectProvider(config.ai.baseUrl)
+    }
     if (data.ttl) Object.assign(config.ttl, data.ttl)
     if (data.arthas) Object.assign(config.arthas, data.arthas)
     if (data.fix) Object.assign(config.fix, data.fix)
@@ -483,12 +977,15 @@ async function saveAll() {
   saving.value = true
   saved.value = false
   try {
+    const aiPayload = { ...config.ai, endpoint: resolvedEndpoint.value }
+    delete aiPayload.baseUrl
     await axios.put('/api/config', {
-      ai: { ...config.ai },
+      ai: aiPayload,
       ttl: { ...config.ttl },
       arthas: { ...config.arthas },
       fix: { ...config.fix }
     })
+    config.ai.endpoint = resolvedEndpoint.value
     saved.value = true
     message.success('配置已保存，重启服务后生效（密钥已加密保存，界面仅显示脱敏值）')
     setTimeout(() => { saved.value = false }, 3000)
@@ -507,6 +1004,18 @@ onMounted(() => {
 <style scoped>
 .settings-page {
   padding: 0;
+}
+
+.field-hint {
+  margin-top: 4px;
+  color: #8b949e;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.mono {
+  font-family: 'SF Mono', 'Consolas', monospace;
+  font-size: 12px;
 }
 
 :deep(.ant-card) {

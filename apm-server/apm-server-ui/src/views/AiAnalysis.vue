@@ -1,16 +1,6 @@
 <template>
   <div class="ai-page">
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px">
-      <h2 style="margin-top: 0">AI 智能分析</h2>
-      <a-space>
-        <a-button @click="refreshLogs" :loading="logsLoading" size="small">
-          <i class="fas fa-sync-alt" style="margin-right: 6px"></i>刷新
-        </a-button>
-        <a-button @click="testConnection" :loading="testing" size="small">
-          <i class="fas fa-plug" style="margin-right: 6px"></i>测试连接
-        </a-button>
-      </a-space>
-    </div>
+    <h2 style="margin-top: 0; margin-bottom: 16px">AI 智能分析</h2>
 
     <a-tabs v-model:activeKey="activeTab" type="card">
       <!-- ==================== Tab 1: 日志异常分析 ==================== -->
@@ -34,9 +24,14 @@
               <a-input v-model:value="analyzeForm.keyword" placeholder="搜索关键词" style="width: 200px" @pressEnter="refreshLogs" />
             </a-form-item>
             <a-form-item>
-              <a-button @click="refreshLogs" :loading="logsLoading">
-                <i class="fas fa-search" style="margin-right: 6px"></i>查询
-              </a-button>
+              <a-space>
+                <a-button @click="refreshLogs" :loading="logsLoading">
+                  <i class="fas fa-sync-alt" style="margin-right: 6px"></i>刷新
+                </a-button>
+                <a-button @click="refreshLogs" :loading="logsLoading">
+                  <i class="fas fa-search" style="margin-right: 6px"></i>查询
+                </a-button>
+              </a-space>
             </a-form-item>
             <a-form-item>
               <a-button type="primary" @click="runBatchAnalysis" :loading="analyzing" :disabled="!errorLogs.length">
@@ -379,8 +374,6 @@ import AiFixModal from './AiFixModal.vue'
 
 const activeTab = ref('analyze')
 const services = ref([])
-const testing = ref(false)
-
 // --- 日志列表 ---
 const errorLogs = ref([])
 const logsTotal = ref(0)
@@ -668,24 +661,6 @@ async function runQuery() {
     message.error('查询失败: ' + (e.response?.data?.error || e.message))
   } finally {
     querying.value = false
-  }
-}
-
-// ==================== 测试连接 ====================
-
-async function testConnection() {
-  testing.value = true
-  try {
-    const res = await axios.get('/api/ai/test')
-    if (res.data.connected) {
-      message.success('LLM 连接成功！模型: ' + res.data.model)
-    } else {
-      message.warning('LLM 连接失败，请检查配置')
-    }
-  } catch (e) {
-    message.error('测试失败: ' + (e.response?.data?.error || e.message))
-  } finally {
-    testing.value = false
   }
 }
 

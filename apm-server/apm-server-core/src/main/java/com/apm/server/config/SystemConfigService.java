@@ -228,6 +228,20 @@ public class SystemConfigService {
         return copy;
     }
 
+    /**
+     * 解析界面提交的 AI API Key：
+     * 脱敏值（包含 ****）沿用已保存/环境变量中的密钥；空值表示不使用密钥（如本地 Ollama）。
+     */
+    public String resolveAiApiKey(String submitted) {
+        if (submitted == null) {
+            return effectiveSecret(SECRET_AI_API_KEY, "DASHSCOPE_API_KEY", aiApiKey);
+        }
+        if (submitted.contains("****")) {
+            return effectiveSecret(SECRET_AI_API_KEY, "DASHSCOPE_API_KEY", aiApiKey);
+        }
+        return submitted.trim();
+    }
+
     @SuppressWarnings("unchecked")
     public synchronized Map<String, Object> getConfig(String section) {
         Object sectionObj = config.get(section);
