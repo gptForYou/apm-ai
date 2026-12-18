@@ -70,6 +70,8 @@ public class AiProperties {
         private long windowMs = 3600000;
         /** Minimum error count to trigger analysis */
         private int minErrorCount = 3;
+        /** Bounded read-only analysis agent settings */
+        private Agent agent = new Agent();
 
         public int getMaxLogsPerRequest() { return maxLogsPerRequest; }
         public void setMaxLogsPerRequest(int maxLogsPerRequest) { this.maxLogsPerRequest = maxLogsPerRequest; }
@@ -77,5 +79,31 @@ public class AiProperties {
         public void setWindowMs(long windowMs) { this.windowMs = windowMs; }
         public int getMinErrorCount() { return minErrorCount; }
         public void setMinErrorCount(int minErrorCount) { this.minErrorCount = minErrorCount; }
+        public Agent getAgent() { return agent; }
+        public void setAgent(Agent agent) { this.agent = agent; }
+    }
+
+    public static class Agent {
+        /** Enable bounded multi-step read-only analysis agent */
+        private boolean enabled = true;
+        /** Maximum tool-capable investigation rounds before final synthesis */
+        private int maxSteps = 4;
+        /** Maximum tool calls executed per round */
+        private int maxToolCallsPerStep = 3;
+        /** Max characters of each tool observation returned to the LLM */
+        private int maxToolResultChars = 4000;
+        /** Max wall-clock duration for the whole agent investigation (ms) */
+        private long maxDurationMs = 120000;
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+        public int getMaxSteps() { return maxSteps; }
+        public void setMaxSteps(int maxSteps) { this.maxSteps = maxSteps; }
+        public int getMaxToolCallsPerStep() { return maxToolCallsPerStep; }
+        public void setMaxToolCallsPerStep(int maxToolCallsPerStep) { this.maxToolCallsPerStep = maxToolCallsPerStep; }
+        public int getMaxToolResultChars() { return maxToolResultChars; }
+        public void setMaxToolResultChars(int maxToolResultChars) { this.maxToolResultChars = maxToolResultChars; }
+        public long getMaxDurationMs() { return maxDurationMs; }
+        public void setMaxDurationMs(long maxDurationMs) { this.maxDurationMs = maxDurationMs; }
     }
 }

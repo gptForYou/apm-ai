@@ -1,5 +1,7 @@
 package com.apm.server.ai;
 
+import com.apm.server.ai.agent.AnalysisAgent;
+import com.apm.server.storage.spi.JvmMetricStorage;
 import com.apm.server.storage.spi.LogStorage;
 import com.apm.server.storage.spi.TraceStorage;
 import org.slf4j.Logger;
@@ -31,11 +33,23 @@ public class AiConfig {
     }
 
     @Bean
+    public AnalysisAgent analysisAgent(LlmClient llmClient, AiProperties props,
+                                       LogStorage logStorage, TraceStorage traceStorage,
+                                       JvmMetricStorage metricStorage) {
+        AiProperties.Agent agent = props.getAnalysis().getAgent();
+        log.info("[AI] Initializing AnalysisAgent (enabled={}, maxSteps={}, maxToolCallsPerStep={})",
+                agent.isEnabled(), agent.getMaxSteps(), agent.getMaxToolCallsPerStep());
+        return new AnalysisAgent(llmClient, props, logStorage, traceStorage, metricStorage);
+    }
+
+    @Bean
     public LogAnalyzer logAnalyzer(LogStorage logStorage, LlmClient llmClient,
-                                    AiProperties props, AiResultCache cache) {
-        log.info("[AI] Initializing LogAnalyzer (maxLogsPerRequest={}, windowMs={})",
-                props.getAnalysis().getMaxLogsPerRequest(), props.getAnalysis().getWindowMs());
-        return new LogAnalyzer(logStorage, llmClient, props, cache);
+                                    AiProperties props, AiResultCache cache,
+                                    AnalysisAgent analysisAgent) {
+        log.info("[AI] Initializing LogAnalyzer (maxLogsPerRequest={}, windowMs={}, agentEnabled={})",
+                props.getAnalysis().getMaxLogsPerRequest(), props.getAnalysis().getWindowMs(),
+                props.getAnalysis().getAgent().isEnabled());
+        return new LogAnalyzer(logStorage, llmClient, props, cache, analysisAgent);
     }
 
     @Bean

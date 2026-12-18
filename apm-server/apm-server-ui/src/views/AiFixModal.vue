@@ -160,33 +160,13 @@ async function loadProposal() {
   result.value = null
 
   try {
-    // 从系统设置获取仓库地址
-    let repoUrl = ''
-    try {
-      const configRes = await axios.get('/api/config/fix')
-      if (configRes.data && configRes.data.repoUrl) {
-        repoUrl = configRes.data.repoUrl
-      }
-    } catch (e) { /* ignore */ }
-
-    if (!repoUrl) {
-      // 尝试从 fix 配置读取
-      try {
-        const configRes = await axios.get('/api/config')
-        if (configRes.data && configRes.data.fix && configRes.data.fix.repoUrl) {
-          repoUrl = configRes.data.fix.repoUrl
-        }
-      } catch (e) { /* ignore */ }
-    }
-
+    // 仓库地址与分支由服务端配置决定，前端不再传入
     const res = await axios.post('/api/ai/fix/propose', {
       traceId: props.logRecord.traceId || '',
       operationName: props.logRecord.operationName || '',
       errorMessage: props.logRecord.message || '',
       errorStack: props.logRecord.stackTrace || '',
-      aiAnalysis: props.logRecord.aiAnalysis || '',
-      repoUrl: repoUrl,
-      branch: 'main'
+      aiAnalysis: props.logRecord.aiAnalysis || ''
     })
 
     if (res.data.success) {
@@ -210,18 +190,19 @@ async function handleConfirm() {
   executing.value = true
 
   try {
-    // 获取仓库地址
-    let repoUrl = ''
-    try {
-      const configRes = await axios.get('/api/config/fix')
-      if (configRes.data && configRes.data.repoUrl) {
-        repoUrl = configRes.data.repoUrl
-      }
-    } catch (e) { /* ignore */ }
+    // 携带用户编辑后的完整 changes，后端仅白名单字段校验并使用服务端仓库配置
+    const changes = (proposal.value.changes || []).map(c => ({
+      file: c.file,
+      lineStart: c.lineStart,
+      lineEnd: c.lineEnd,
+      description: c.description,
+      originalCode: c.originalCode,
+      fixedCode: c.fixedCode,
+      diff: c.diff
+    }))
 
     const res = await axios.post(`/api/ai/fix/${proposal.value.proposalId}/confirm`, {
-      repoUrl: repoUrl,
-      branch: 'main'
+      changes
     })
 
     if (res.data.success) {

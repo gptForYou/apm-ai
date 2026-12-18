@@ -75,6 +75,10 @@ agent-work/
 .env.local
 .env.*.local
 
+# 系统设置界面保存的本地加密密钥（API Key / Git Token）
+*.secrets.json
+*.secrets.key
+
 # demo-app 本地配置（含数据库口令）
 demo-app/src/main/resources/application.yml
 
@@ -85,6 +89,7 @@ arthas-tools/
 .claude/
 .qwen/
 .opencode/
+.codegraph/
 
 # 临时文件
 *.tmp

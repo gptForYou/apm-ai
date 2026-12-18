@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * 清理策略：删除 cutoffTime（当前时间 - retentionDays）之前的数据。
  * <ul>
  *   <li>Trace：delete-by-query（OpenSearch）或 DELETE FROM（H2/MySQL）</li>
- *   <li>Log：删除旧日期索引（OpenSearch）或 DELETE FROM（H2/MySQL）</li>
+ *   <li>Log：删除 cutoff 之前的按天索引、cutoff 当天按 log_time 删除文档（OpenSearch）或 DELETE FROM（H2/MySQL）</li>
  *   <li>Metric：delete-by-query（OpenSearch）或 DELETE FROM（H2/MySQL）</li>
  * </ul>
  */

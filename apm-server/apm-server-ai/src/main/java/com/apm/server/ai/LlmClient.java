@@ -12,6 +12,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -45,6 +46,16 @@ public class LlmClient {
      * @throws LlmException on API errors
      */
     public String chat(String systemPrompt, String userMessage) {
+        List<ChatMessage> history = new ArrayList<>();
+        history.add(new ChatMessage("user", userMessage == null ? "" : userMessage));
+        return chat(systemPrompt, history);
+    }
+
+    /**
+     * Send a multi-turn chat completion request (system prompt + conversation history).
+     * Used by the bounded analysis agent to carry tool observations across turns.
+     */
+    public String chat(String systemPrompt, List<ChatMessage> history) {
         try {
             ObjectNode body = mapper.createObjectNode();
             body.put("model", config.getModel());
@@ -53,16 +64,18 @@ public class LlmClient {
 
             ArrayNode messages = body.putArray("messages");
             if (systemPrompt != null && !systemPrompt.isEmpty()) {
-                ObjectNode sys = messages.addObject();
-                sys.put("role", "system");
-                sys.put("content", systemPrompt);
+                addMessage(messages, "system", systemPrompt);
             }
-            ObjectNode user = messages.addObject();
-            user.put("role", "user");
-            user.put("content", userMessage);
+            if (history != null) {
+                for (ChatMessage msg : history) {
+                    if (msg != null) {
+                        addMessage(messages, msg.getRole(), msg.getContent());
+                    }
+                }
+            }
 
             String json = mapper.writeValueAsString(body);
-            log.debug("[LLM] Request to {} model={}", config.getEndpoint(), config.getModel());
+            log.debug("[LLM] Request to {} model={} messages={}", config.getEndpoint(), config.getModel(), messages.size());
 
             HttpRequest.Builder reqBuilder = HttpRequest.newBuilder()
                     .uri(URI.create(config.getEndpoint()))
@@ -99,6 +112,28 @@ public class LlmClient {
         } catch (Exception e) {
             throw new LlmException("LLM request failed: " + e.getMessage(), e);
         }
+    }
+
+    private void addMessage(ArrayNode messages, String role, String content) {
+        ObjectNode node = messages.addObject();
+        node.put("role", role == null ? "user" : role);
+        node.put("content", content == null ? "" : content);
+    }
+
+    /**
+     * One message in a chat completion conversation.
+     */
+    public static class ChatMessage {
+        private final String role;
+        private final String content;
+
+        public ChatMessage(String role, String content) {
+            this.role = role;
+            this.content = content;
+        }
+
+        public String getRole() { return role; }
+        public String getContent() { return content; }
     }
 
     /**

@@ -32,7 +32,7 @@ public class AiResultCache {
     /**
      * Get cached result if present and not expired.
      */
-    public String get(String key) {
+    public synchronized String get(String key) {
         CacheEntry entry = cache.get(key);
         if (entry == null) return null;
         if (System.currentTimeMillis() - entry.timestamp > ttlMs) {
@@ -46,7 +46,7 @@ public class AiResultCache {
     /**
      * Put result into cache.
      */
-    public void put(String key, String value) {
+    public synchronized void put(String key, String value) {
         cache.put(key, new CacheEntry(value, System.currentTimeMillis()));
         log.debug("[Cache] PUT key={}", key);
     }
@@ -62,8 +62,8 @@ public class AiResultCache {
         return sb.toString();
     }
 
-    public int size() { return cache.size(); }
-    public void clear() { cache.clear(); }
+    public synchronized int size() { return cache.size(); }
+    public synchronized void clear() { cache.clear(); }
 
     private static class CacheEntry {
         final String value;

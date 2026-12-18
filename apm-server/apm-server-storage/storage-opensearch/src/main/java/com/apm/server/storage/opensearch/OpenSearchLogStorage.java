@@ -2,6 +2,7 @@ package com.apm.server.storage.opensearch;
 
 import com.apm.common.model.LogDTO;
 import com.apm.server.storage.spi.LogStorage;
+import org.opensearch.client.json.JsonData;
 import org.opensearch.client.opensearch.OpenSearchClient;
 import org.opensearch.client.opensearch._types.FieldValue;
 import org.opensearch.client.opensearch._types.OpenSearchException;
@@ -13,14 +14,14 @@ import org.opensearch.client.opensearch.core.SearchResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.text.SimpleDateFormat;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
-import java.util.Calendar;
 import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.TimeZone;
 
 /**
  * OpenSearch 日志存储 —— 按天索引 {@code apm-log-YYYY.MM.dd}，message 走全文检索（BM25），
@@ -164,27 +165,51 @@ public class OpenSearchLogStorage implements LogStorage {
 
     @Override
     public void deleteBefore(long cutoffTime) {
-        // 日志按天索引，直接删除整个索引比 delete-by-query 更高效
-        SimpleDateFormat sdf = new SimpleDateFormat("yyyy.MM.dd");
-        sdf.setTimeZone(TimeZone.getTimeZone("Asia/Shanghai"));
-        Calendar cal = Calendar.getInstance(TimeZone.getTimeZone("Asia/Shanghai"));
-        cal.setTimeInMillis(cutoffTime);
-
-        int deleted = 0;
-        for (int i = 0; i < props.getMaxLogDays(); i++) {
-            String index = props.logIndex(sdf.format(cal.getTime()));
-            try {
-                if (client.indices().exists(r -> r.index(index)).value()) {
-                    client.indices().delete(r -> r.index(index));
-                    deleted++;
+        // 按天索引：早于 cutoff 日期的索引整索引删除；cutoff 当天索引只删 log_time < cutoffTime 的文档，
+        // 避免保留更早历史索引，也避免误删 cutoff 当天较新的日志。
+        ZoneId zone = props.zoneId();
+        LocalDate cutoffDate = Instant.ofEpochMilli(cutoffTime).atZone(zone).toLocalDate();
+        int deletedIndices = 0;
+        long deletedDocs = 0;
+        try {
+            org.opensearch.client.opensearch.indices.GetIndexResponse response = client.indices().get(g -> g
+                    .index(props.logIndexPattern())
+                    .ignoreUnavailable(true)
+                    .allowNoIndices(true));
+            for (String index : response.result().keySet()) {
+                LocalDate indexDate = support.parseLogIndexDate(index);
+                if (indexDate == null || indexDate.isAfter(cutoffDate)) {
+                    continue;
                 }
-            } catch (Exception e) {
-                logger.debug("[OpenSearch] TTL log index delete skip {}: {}", index, String.valueOf(e.getMessage()));
+                try {
+                    if (indexDate.isBefore(cutoffDate)) {
+                        client.indices().delete(d -> d.index(index).ignoreUnavailable(true));
+                        deletedIndices++;
+                    } else {
+                        org.opensearch.client.opensearch.core.DeleteByQueryResponse resp = client.deleteByQuery(d -> d
+                                .index(index)
+                                .ignoreUnavailable(true)
+                                .refresh(true)
+                                .query(q -> q.range(r -> r.field("log_time")
+                                        .lt(JsonData.of(cutoffTime)))));
+                        if (resp.deleted() != null) {
+                            deletedDocs += resp.deleted();
+                        }
+                    }
+                } catch (Exception e) {
+                    logger.warn("[OpenSearch] TTL log cleanup failed index={}: {}", index, String.valueOf(e.getMessage()));
+                }
             }
-            cal.add(Calendar.DAY_OF_MONTH, -1);
+        } catch (OpenSearchException e) {
+            if (!support.isIndexNotFound(e)) {
+                logger.warn("[OpenSearch] TTL log index list failed: {}", String.valueOf(e.getMessage()));
+            }
+        } catch (Exception e) {
+            logger.warn("[OpenSearch] TTL log cleanup failed: {}", String.valueOf(e.getMessage()));
         }
-        if (deleted > 0) {
-            logger.info("[OpenSearch] TTL log cleanup done, deleted {} indices before={}", deleted, cutoffTime);
+        if (deletedIndices > 0 || deletedDocs > 0) {
+            logger.info("[OpenSearch] TTL log cleanup done, deleted {} indices and {} documents before={}",
+                    deletedIndices, deletedDocs, cutoffTime);
         }
     }
 }

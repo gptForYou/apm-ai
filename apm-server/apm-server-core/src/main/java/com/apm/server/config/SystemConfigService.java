@@ -4,27 +4,44 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Service;
 
 import javax.annotation.PostConstruct;
 import java.io.File;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
  * 系统配置管理服务 —— 读取/保存运行时配置，持久化到 JSON 文件。
  * <p>
- * 配置变更后需重启生效（AI / TTL / Arthas 均为启动时绑定）。
+ * 配置优先级：系统属性 / 环境变量 > system-config.json > application.yml。
+ * JSON 文件中的配置由 {@link SystemConfigEnvironmentPostProcessor} 在启动时注入，
+ * 因此保存后需重启服务生效。
+ * <p>
+ * 界面保存的密钥（ai.apiKey / fix.token）不下发到 system-config.json，
+ * 仅以 AES-GCM 加密形式保存在本地未纳入版本控制的密钥文件中；GET 只返回脱敏值。
+ * 环境变量（DASHSCOPE_API_KEY / APM_FIX_GIT_TOKEN）优先级高于界面配置。
  */
 @Service
 public class SystemConfigService {
 
     private static final Logger logger = LoggerFactory.getLogger(SystemConfigService.class);
     private static final ObjectMapper MAPPER = new ObjectMapper();
-    private static final String CONFIG_FILE = "system-config.json";
+    private static final String SECRET_AI_API_KEY = "ai.apiKey";
+    private static final String SECRET_FIX_TOKEN = "fix.token";
 
+    private final Environment environment;
     private final Map<String, Object> config = new LinkedHashMap<>();
     private File configFile;
+
+    public SystemConfigService(Environment environment) {
+        this.environment = environment;
+    }
 
     // --- AI defaults from application.yml ---
     @Value("${apm.ai.llm.endpoint:https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions}")
@@ -85,6 +102,8 @@ public class SystemConfigService {
     // --- Fix defaults ---
     @Value("${apm.fix.enabled:false}")
     private boolean fixEnabled;
+    @Value("${apm.fix.git.repo-url:}")
+    private String fixRepoUrl;
     @Value("${apm.fix.git.default-branch:main}")
     private String fixDefaultBranch;
     @Value("${apm.fix.git.token:}")
@@ -106,21 +125,38 @@ public class SystemConfigService {
 
     @PostConstruct
     public void init() {
-        configFile = new File(CONFIG_FILE);
+        configFile = SystemConfigPaths.resolveConfigFile();
         loadFromFile();
+        boolean changed = sanitizeSecrets();
         if (config.isEmpty()) {
             initDefaults();
         } else {
-            ensureSection("fix", this::initFixDefaults);
+            boolean added = false;
+            added |= ensureSection("ai", this::buildAiSection);
+            added |= ensureSection("ttl", this::buildTtlSection);
+            added |= ensureSection("arthas", this::buildArthasSection);
+            added |= ensureSection("fix", this::buildFixSection);
+            if (changed || added) {
+                saveToFile();
+            }
         }
         logger.info("[SystemConfig] Loaded config from {}", configFile.getAbsolutePath());
     }
 
     private void initDefaults() {
+        config.put("ai", buildAiSection());
+        config.put("ttl", buildTtlSection());
+        config.put("arthas", buildArthasSection());
+        config.put("fix", buildFixSection());
+        saveToFile();
+    }
+
+    private Map<String, Object> buildAiSection() {
         Map<String, Object> ai = new LinkedHashMap<>();
         ai.put("enabled", aiEnabled);
         ai.put("endpoint", aiEndpoint);
-        ai.put("apiKey", maskKey(aiApiKey));
+        // 密钥不落盘复制环境变量值，保留空串；GET 时会显示环境变量对应的脱敏值
+        ai.put("apiKey", "");
         ai.put("model", aiModel);
         ai.put("timeoutMs", aiTimeoutMs);
         ai.put("maxTokens", aiMaxTokens);
@@ -135,14 +171,18 @@ public class SystemConfigService {
         aiAnalysis.put("windowMs", aiAnalysisWindowMs);
         aiAnalysis.put("minErrorCount", aiMinErrorCount);
         ai.put("analysis", aiAnalysis);
-        config.put("ai", ai);
+        return ai;
+    }
 
+    private Map<String, Object> buildTtlSection() {
         Map<String, Object> ttl = new LinkedHashMap<>();
         ttl.put("enabled", ttlEnabled);
         ttl.put("retentionDays", ttlRetentionDays);
         ttl.put("cleanupIntervalHours", ttlCleanupIntervalHours);
-        config.put("ttl", ttl);
+        return ttl;
+    }
 
+    private Map<String, Object> buildArthasSection() {
         Map<String, Object> arthas = new LinkedHashMap<>();
         arthas.put("enabled", diagnoseEnabled);
         arthas.put("baseUrl", diagnoseBaseUrl);
@@ -153,42 +193,14 @@ public class SystemConfigService {
         arthas.put("autoRateLimitPerMinute", diagnoseAutoRateLimit);
         arthas.put("manualRateLimitPerMinute", diagnoseManualRateLimit);
         arthas.put("maxResults", diagnoseMaxResults);
-        config.put("arthas", arthas);
-
-        initFixDefaults();
-
-        saveToFile();
+        return arthas;
     }
 
-    @SuppressWarnings("unchecked")
-    public Map<String, Object> getConfig() {
-        return new LinkedHashMap<>(config);
-    }
-
-    @SuppressWarnings("unchecked")
-    public Map<String, Object> getConfig(String section) {
-        Object sectionObj = config.get(section);
-        if (sectionObj instanceof Map) {
-            return new LinkedHashMap<>((Map<String, Object>) sectionObj);
-        }
-        return new LinkedHashMap<>();
-    }
-
-    @SuppressWarnings("unchecked")
-    private void ensureSection(String key, Runnable initializer) {
-        if (!config.containsKey(key)) {
-            initializer.run();
-            saveToFile();
-            logger.info("[SystemConfig] Added missing section '{}'", key);
-        }
-    }
-
-    @SuppressWarnings("unchecked")
-    private void initFixDefaults() {
+    private Map<String, Object> buildFixSection() {
         Map<String, Object> fix = new LinkedHashMap<>();
         fix.put("enabled", fixEnabled);
-        fix.put("repoUrl", "");
-        fix.put("token", maskKey(fixToken));
+        fix.put("repoUrl", fixRepoUrl);
+        fix.put("token", "");
         fix.put("defaultBranch", fixDefaultBranch);
         fix.put("branchPrefix", fixBranchPrefix);
         fix.put("createBranch", fixCreateBranch);
@@ -197,45 +209,298 @@ public class SystemConfigService {
         fix.put("buildTimeoutMs", fixBuildTimeoutMs);
         fix.put("maxTokens", fixMaxTokens);
         fix.put("temperature", fixTemperature);
-        config.put("fix", fix);
+        return fix;
     }
 
-    public void updateConfig(String section, Map<String, Object> sectionConfig) {
-        config.put(section, sectionConfig);
+    private boolean ensureSection(String key, java.util.function.Supplier<Map<String, Object>> builder) {
+        if (!config.containsKey(key)) {
+            config.put(key, builder.get());
+            logger.info("[SystemConfig] Added missing section '{}'", key);
+            return true;
+        }
+        return false;
+    }
+
+    public synchronized Map<String, Object> getConfig() {
+        Map<String, Object> copy = copyMap(config);
+        maskSectionSecrets("ai", copy);
+        maskSectionSecrets("fix", copy);
+        return copy;
+    }
+
+    @SuppressWarnings("unchecked")
+    public synchronized Map<String, Object> getConfig(String section) {
+        Object sectionObj = config.get(section);
+        if (!(sectionObj instanceof Map)) {
+            return new LinkedHashMap<>();
+        }
+        Map<String, Object> copy = copyMap((Map<String, Object>) sectionObj);
+        Map<String, Object> wrapper = new LinkedHashMap<>();
+        wrapper.put(section, copy);
+        maskSectionSecrets(section, wrapper);
+        return copy;
+    }
+
+    public synchronized void updateConfig(String section, Map<String, Object> sectionConfig) {
+        Map<String, Object> input = sectionConfig == null
+                ? Collections.<String, Object>emptyMap() : sectionConfig;
+        updateStoredSecret(section, input);
+        Map<String, Object> existing = getSectionMap(config, section);
+        Map<String, Object> merged = mergeMaps(existing, input);
+        stripSecret(section, merged);
+        config.put(section, merged);
         saveToFile();
-        logger.info("[SystemConfig] Updated section '{}': {}", section, sectionConfig.keySet());
+        logger.info("[SystemConfig] Updated section '{}': {}", section, merged.keySet());
     }
 
-    public void updateAll(Map<String, Object> newConfig) {
-        config.clear();
-        config.putAll(newConfig);
+    @SuppressWarnings("unchecked")
+    public synchronized void updateAll(Map<String, Object> newConfig) {
+        if (newConfig == null) {
+            return;
+        }
+        for (Map.Entry<String, Object> entry : newConfig.entrySet()) {
+            String section = entry.getKey();
+            Object value = entry.getValue();
+            if (value instanceof Map) {
+                Map<String, Object> input = (Map<String, Object>) value;
+                updateStoredSecret(section, input);
+                Map<String, Object> existing = getSectionMap(config, section);
+                Map<String, Object> merged = mergeMaps(existing, input);
+                stripSecret(section, merged);
+                config.put(section, merged);
+            } else {
+                config.put(section, deepCopyValue(value));
+            }
+        }
         saveToFile();
         logger.info("[SystemConfig] Updated all config: {}", config.keySet());
     }
 
+    /**
+     * 根据界面提交的密钥字段更新加密密钥存储：
+     * <ul>
+     *   <li>脱敏占位值（包含 ****）视为“未修改”，保留原密钥；</li>
+     *   <li>空字符串视为清除已保存的密钥；</li>
+     *   <li>其他值视为新密钥，AES-GCM 加密后保存。</li>
+     * </ul>
+     * 提交的密钥永远不会写入 system-config.json。
+     */
+    private void updateStoredSecret(String section, Map<String, Object> input) {
+        if (input == null) {
+            return;
+        }
+        String field;
+        String storeKey;
+        String envName;
+        if ("ai".equals(section)) {
+            field = "apiKey";
+            storeKey = SECRET_AI_API_KEY;
+            envName = "DASHSCOPE_API_KEY";
+        } else if ("fix".equals(section)) {
+            field = "token";
+            storeKey = SECRET_FIX_TOKEN;
+            envName = "APM_FIX_GIT_TOKEN";
+        } else {
+            return;
+        }
+        if (!input.containsKey(field)) {
+            return;
+        }
+        Object rawValue = input.get(field);
+        if (!(rawValue instanceof String)) {
+            return;
+        }
+        String submitted = ((String) rawValue).trim();
+        if (submitted.contains("****")) {
+            return;
+        }
+        Map<String, String> secrets = SecretStore.load(configFile);
+        if (submitted.isEmpty()) {
+            if (secrets.remove(storeKey) != null) {
+                SecretStore.save(configFile, secrets);
+            }
+            if (!hasEnvOverride(envName)) {
+                setRuntimeSecret(section, "");
+            }
+            return;
+        }
+        secrets.put(storeKey, submitted);
+        SecretStore.save(configFile, secrets);
+        if (!hasEnvOverride(envName)) {
+            setRuntimeSecret(section, submitted);
+        }
+    }
+
+    private void setRuntimeSecret(String section, String value) {
+        if ("ai".equals(section)) {
+            aiApiKey = value;
+        } else if ("fix".equals(section)) {
+            fixToken = value;
+        }
+    }
+
+    private boolean hasEnvOverride(String envName) {
+        String envValue = environment == null ? null : environment.getProperty(envName);
+        if (envValue == null || envValue.trim().isEmpty()) {
+            envValue = System.getenv(envName);
+        }
+        return envValue != null && !envValue.trim().isEmpty();
+    }
+
+    private String effectiveSecret(String storeKey, String envName, String runtimeValue) {
+        String envValue = environment == null ? null : environment.getProperty(envName);
+        if (envValue == null || envValue.trim().isEmpty()) {
+            envValue = System.getenv(envName);
+        }
+        if (envValue != null && !envValue.trim().isEmpty()) {
+            return envValue.trim();
+        }
+        Map<String, String> stored = SecretStore.load(configFile);
+        String saved = stored.get(storeKey);
+        if (saved != null && !saved.trim().isEmpty()) {
+            return saved;
+        }
+        return runtimeValue == null ? "" : runtimeValue;
+    }
+
+    /**
+     * 读取 JSON 文件（由 EnvironmentPostProcessor 在启动早期同样读取）。
+     */
     private void loadFromFile() {
         if (configFile.exists()) {
             try {
                 Map<String, Object> loaded = MAPPER.readValue(configFile, Map.class);
                 config.clear();
-                config.putAll(loaded);
+                if (loaded != null) {
+                    config.putAll(loaded);
+                }
             } catch (Exception e) {
                 logger.warn("[SystemConfig] Failed to load config file: {}", e.getMessage());
             }
         }
     }
 
+    private boolean sanitizeSecrets() {
+        boolean changed = false;
+        changed |= sanitizeSecretField("ai", "apiKey");
+        changed |= sanitizeSecretField("fix", "token");
+        return changed;
+    }
+
+    /**
+     * 清理 JSON 文件中遗留的明文/脱敏密钥；密钥只保存在加密密钥文件或环境变量中。
+     */
+    @SuppressWarnings("unchecked")
+    private boolean sanitizeSecretField(String section, String field) {
+        Object sectionObj = config.get(section);
+        if (!(sectionObj instanceof Map)) {
+            return false;
+        }
+        Map<String, Object> map = (Map<String, Object>) sectionObj;
+        Object value = map.get(field);
+        if (value instanceof String && !((String) value).isEmpty()) {
+            map.put(field, "");
+            return true;
+        }
+        return false;
+    }
+
     private void saveToFile() {
         try {
+            File parent = configFile.getAbsoluteFile().getParentFile();
+            if (parent != null && !parent.exists()) {
+                Files.createDirectories(parent.toPath());
+            }
             MAPPER.writerWithDefaultPrettyPrinter().writeValue(configFile, config);
         } catch (Exception e) {
             logger.warn("[SystemConfig] Failed to save config file: {}", e.getMessage());
         }
     }
 
+    @SuppressWarnings("unchecked")
+    private void maskSectionSecrets(String section, Map<String, Object> container) {
+        Object sectionObj = container.get(section);
+        if (!(sectionObj instanceof Map)) {
+            return;
+        }
+        Map<String, Object> sec = (Map<String, Object>) sectionObj;
+        if ("ai".equals(section)) {
+            String effective = effectiveSecret(SECRET_AI_API_KEY, "DASHSCOPE_API_KEY", aiApiKey);
+            sec.put("apiKey", maskKey(effective));
+        } else if ("fix".equals(section)) {
+            String effective = effectiveSecret(SECRET_FIX_TOKEN, "APM_FIX_GIT_TOKEN", fixToken);
+            sec.put("token", maskKey(effective));
+        }
+    }
+
+    private void stripSecret(String section, Map<String, Object> sectionMap) {
+        String field = "ai".equals(section) ? "apiKey" : "fix".equals(section) ? "token" : null;
+        if (field != null && sectionMap.containsKey(field)) {
+            sectionMap.put(field, "");
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> getSectionMap(Map<String, Object> root, String section) {
+        Object value = root.get(section);
+        if (value instanceof Map) {
+            return copyMap((Map<String, Object>) value);
+        }
+        return new LinkedHashMap<>();
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> mergeMaps(Map<String, Object> base, Map<String, Object> overlay) {
+        Map<String, Object> result = copyMap(base);
+        if (overlay == null) {
+            return result;
+        }
+        for (Map.Entry<String, Object> entry : overlay.entrySet()) {
+            String key = entry.getKey();
+            Object value = entry.getValue();
+            Object baseValue = result.get(key);
+            if (value instanceof Map && baseValue instanceof Map) {
+                result.put(key, mergeMaps((Map<String, Object>) baseValue, (Map<String, Object>) value));
+            } else {
+                result.put(key, deepCopyValue(value));
+            }
+        }
+        return result;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> copyMap(Map<String, Object> source) {
+        Map<String, Object> copy = new LinkedHashMap<>();
+        if (source == null) {
+            return copy;
+        }
+        for (Map.Entry<String, Object> entry : source.entrySet()) {
+            copy.put(entry.getKey(), deepCopyValue(entry.getValue()));
+        }
+        return copy;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Object deepCopyValue(Object value) {
+        if (value instanceof Map) {
+            return copyMap((Map<String, Object>) value);
+        }
+        if (value instanceof List) {
+            List<Object> list = new ArrayList<>();
+            for (Object item : (List<Object>) value) {
+                list.add(deepCopyValue(item));
+            }
+            return list;
+        }
+        return value;
+    }
+
     private String maskKey(String key) {
-        if (key == null || key.length() <= 8) {
-            return key;
+        if (key == null || key.isEmpty()) {
+            return "";
+        }
+        if (key.length() <= 8) {
+            return "****";
         }
         return key.substring(0, 4) + "****" + key.substring(key.length() - 4);
     }

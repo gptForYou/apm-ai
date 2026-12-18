@@ -31,12 +31,15 @@ public class FixProperties {
     public void setAgent(Agent agent) { this.agent = agent; }
 
     public static class Git {
+        private String repoUrl = "";
         private String cacheDir = "./git-cache";
         private String defaultBranch = "main";
         private String token = "";
         private long cloneTimeoutMs = 60000;
         private long pullTimeoutMs = 30000;
 
+        public String getRepoUrl() { return repoUrl; }
+        public void setRepoUrl(String repoUrl) { this.repoUrl = repoUrl; }
         public String getCacheDir() { return cacheDir; }
         public void setCacheDir(String cacheDir) { this.cacheDir = cacheDir; }
         public String getDefaultBranch() { return defaultBranch; }

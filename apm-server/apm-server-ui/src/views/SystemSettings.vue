@@ -45,7 +45,11 @@
               </a-col>
               <a-col :span="8">
                 <a-form-item label="API Key">
-                  <a-input-password v-model:value="config.ai.apiKey" placeholder="sk-..." />
+                  <a-input-password
+                    v-model:value="config.ai.apiKey"
+                    placeholder="输入 API Key（保存后加密，界面仅显示脱敏值）"
+                    autocomplete="off"
+                  />
                 </a-form-item>
               </a-col>
             </a-row>
@@ -207,7 +211,11 @@
             <a-row :gutter="24">
               <a-col :span="8">
                 <a-form-item label="认证令牌 (Token)">
-                  <a-input-password v-model:value="config.fix.token" placeholder="Gitee/GitHub Personal Access Token" />
+                  <a-input-password
+                    v-model:value="config.fix.token"
+                    placeholder="输入认证令牌（保存后加密，界面仅显示脱敏值）"
+                    autocomplete="off"
+                  />
                 </a-form-item>
               </a-col>
               <a-col :span="8">
@@ -482,7 +490,7 @@ async function saveAll() {
       fix: { ...config.fix }
     })
     saved.value = true
-    message.success('配置已保存，重启服务后生效')
+    message.success('配置已保存，重启服务后生效（密钥已加密保存，界面仅显示脱敏值）')
     setTimeout(() => { saved.value = false }, 3000)
   } catch (e) {
     message.error('保存失败: ' + (e.response?.data?.message || e.message))

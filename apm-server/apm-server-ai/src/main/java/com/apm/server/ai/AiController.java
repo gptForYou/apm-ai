@@ -55,6 +55,10 @@ public class AiController {
             result.put("totalErrors", response.getTotalErrors());
             result.put("model", response.getModel());
             result.put("cached", response.isCached());
+            result.put("agentUsed", response.isAgentUsed());
+            result.put("toolCallCount", response.getToolCallCount());
+            result.put("steps", response.getSteps());
+            result.put("evidence", response.getEvidence());
             return ResponseEntity.ok(result);
         } catch (LlmException e) {
             result.put("error", "LLM request failed: " + e.getMessage());

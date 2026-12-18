@@ -1,6 +1,7 @@
 package com.apm.server.ai;
 
 import com.apm.common.model.LogDTO;
+import com.apm.server.ai.agent.AnalysisAgent;
 import com.apm.server.ai.dto.AiAnalysisRequest;
 import com.apm.server.ai.dto.AiAnalysisResponse;
 import com.apm.server.ai.prompt.PromptTemplates;
@@ -25,13 +26,16 @@ public class LogAnalyzer {
     private final LlmClient llmClient;
     private final AiProperties props;
     private final AiResultCache cache;
+    private final AnalysisAgent analysisAgent;
     private final ObjectMapper mapper;
 
-    public LogAnalyzer(LogStorage logStorage, LlmClient llmClient, AiProperties props, AiResultCache cache) {
+    public LogAnalyzer(LogStorage logStorage, LlmClient llmClient, AiProperties props,
+                       AiResultCache cache, AnalysisAgent analysisAgent) {
         this.logStorage = logStorage;
         this.llmClient = llmClient;
         this.props = props;
         this.cache = cache;
+        this.analysisAgent = analysisAgent;
         this.mapper = new ObjectMapper();
     }
 
@@ -40,25 +44,43 @@ public class LogAnalyzer {
      */
     public AiAnalysisResponse analyze(AiAnalysisRequest request) {
         long now = System.currentTimeMillis();
-        long start = now - props.getAnalysis().getWindowMs();
+        long windowMs = props.getAnalysis().getWindowMs();
+        long start = now - windowMs;
         long end = now;
+        boolean customRange = false;
 
         // Parse custom time range if provided
-        if (request.getStartTime() != null) {
-            try { start = Long.parseLong(request.getStartTime()); } catch (NumberFormatException ignored) {}
+        if (request.getStartTime() != null && !request.getStartTime().trim().isEmpty()) {
+            try {
+                start = Long.parseLong(request.getStartTime().trim());
+                customRange = true;
+            } catch (NumberFormatException ignored) {}
         }
-        if (request.getEndTime() != null) {
-            try { end = Long.parseLong(request.getEndTime()); } catch (NumberFormatException ignored) {}
+        if (request.getEndTime() != null && !request.getEndTime().trim().isEmpty()) {
+            try {
+                end = Long.parseLong(request.getEndTime().trim());
+                customRange = true;
+            } catch (NumberFormatException ignored) {}
+        }
+        if (!customRange) {
+            // 默认滑动窗口按分钟对齐，避免每次请求毫秒不同导致缓存永远无法命中
+            end = now - (now % 60_000L);
+            start = end - windowMs;
         }
 
         // Check cache
         String cacheKey = AiResultCache.key("analysis",
-                request.getService(), String.valueOf(start), String.valueOf(end), request.getKeyword());
+                request.getService(), String.valueOf(start), String.valueOf(end), request.getKeyword(),
+                String.valueOf(props.getAnalysis().getMaxLogsPerRequest()));
         String cached = props.getCache().isEnabled() ? cache.get(cacheKey) : null;
         if (cached != null) {
-            AiAnalysisResponse resp = parseResponse(cached);
-            resp.setCached(true);
-            return resp;
+            try {
+                AiAnalysisResponse resp = mapper.readValue(cached, AiAnalysisResponse.class);
+                resp.setCached(true);
+                return resp;
+            } catch (Exception e) {
+                log.warn("[AI] Ignoring incompatible cached analysis result: {}", e.getMessage());
+            }
         }
 
         // 1. Query ERROR + WARN logs from OpenSearch
@@ -74,35 +96,69 @@ public class LogAnalyzer {
             empty.setSuggestions(Collections.emptyList());
             empty.setErrorClusters(Collections.emptyList());
             empty.setTotalErrors(0);
+            empty.setModel(props.getLlm().getModel());
             return empty;
         }
 
         // 2. Cluster similar errors by message hash
         List<AiAnalysisResponse.ErrorCluster> clusters = clusterErrors(errorLogs);
 
-        // 3. Build LLM prompt with log data
+        // 3. Format logs for LLM
         String logsBlock = formatLogsForLlm(errorLogs);
+
+        // 4. Analyze: bounded read-only agent when enabled, otherwise legacy single-shot call
+        AiProperties.Agent agentCfg = props.getAnalysis().getAgent();
+        AiAnalysisResponse response;
+        if (agentCfg != null && agentCfg.isEnabled() && analysisAgent != null) {
+            try {
+                response = analysisAgent.analyze(request, errorLogs, clusters, logsBlock, start, end);
+            } catch (Exception e) {
+                log.warn("[AI] Read-only analysis agent failed, falling back to single-shot analysis: {}",
+                        e.getMessage());
+                response = analyzeSingleShot(request, errorLogs, clusters, logsBlock);
+            }
+        } else {
+            response = analyzeSingleShot(request, errorLogs, clusters, logsBlock);
+        }
+
+        response.setTotalErrors(errorLogs.size());
+        response.setErrorClusters(clusters);
+        response.setModel(props.getLlm().getModel());
+
+        // 5. Cache the complete structured response (including agent steps/evidence)
+        if (props.getCache().isEnabled()) {
+            try {
+                cache.put(cacheKey, mapper.writeValueAsString(response));
+            } catch (Exception e) {
+                log.warn("[AI] Failed to serialize analysis result for cache: {}", e.getMessage());
+            }
+        }
+
+        return response;
+    }
+
+    /**
+     * Legacy single-shot analysis path (apm.ai.analysis.agent.enabled=false, or direct fallback).
+     */
+    private AiAnalysisResponse analyzeSingleShot(AiAnalysisRequest request, List<LogDTO> errorLogs,
+                                                 List<AiAnalysisResponse.ErrorCluster> clusters,
+                                                 String logsBlock) {
         String systemPrompt = PromptTemplates.LOG_ANALYSIS.systemPrompt();
         String userMessage = PromptTemplates.LOG_ANALYSIS.formatUserMessage(
                 request.getService() != null ? request.getService() : "unknown",
                 (long) errorLogs.size(),
                 logsBlock);
 
-        // 4. Call LLM
         String llmResponse = llmClient.chat(systemPrompt, userMessage);
-
-        // 5. Parse response
         AiAnalysisResponse response = parseResponse(llmResponse);
         response.setTotalErrors(errorLogs.size());
         response.setModel(props.getLlm().getModel());
         response.setErrorClusters(clusters);
         response.setRawResponse(llmResponse);
-
-        // 6. Cache result
-        if (props.getCache().isEnabled()) {
-            cache.put(cacheKey, llmResponse);
-        }
-
+        response.setEvidence(Collections.emptyList());
+        response.setSteps(Collections.emptyList());
+        response.setToolCallCount(0);
+        response.setAgentUsed(false);
         return response;
     }
 

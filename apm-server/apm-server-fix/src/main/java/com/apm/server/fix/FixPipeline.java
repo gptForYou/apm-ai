@@ -10,15 +10,13 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 修复流水线 —— 编排完整修复流程：分支 → patch → 编译 → commit → push
  */
-@org.springframework.stereotype.Service
-@ConditionalOnProperty(prefix = "apm.fix", name = "enabled", havingValue = "true")
 public class FixPipeline {
 
     private static final Logger log = LoggerFactory.getLogger(FixPipeline.class);
@@ -44,15 +42,17 @@ public class FixPipeline {
         result.setStartTime(System.currentTimeMillis());
         results.put(proposalId, result);
 
+        File repoDir = null;
         try {
             // Step 1: 确保仓库就绪
             log.info("[FixPipeline] Step 1: Ensuring repository");
-            File repoDir = gitService.ensureRepository(repoUrl, branch);
+            repoDir = gitService.ensureRepository(repoUrl, branch);
 
             // Step 2: 创建修复分支
             String fixBranch;
             if (props.getPush().isCreateBranch()) {
-                fixBranch = props.getPush().getBranchPrefix() + "-" + proposalId.substring(0, 8);
+                int idLen = Math.min(8, proposalId.length());
+                fixBranch = props.getPush().getBranchPrefix() + "-" + proposalId.substring(0, idLen);
                 log.info("[FixPipeline] Step 2: Creating branch {}", fixBranch);
                 gitService.createBranch(repoDir, fixBranch);
             } else {
@@ -68,7 +68,7 @@ public class FixPipeline {
                 }
             }
 
-            // Step 4: 编译验证（可选）
+            // Step 4: 编译验证（失败则中止，不允许推送）
             if (props.getBuild().isEnabled()) {
                 result.setStatus("COMPILING");
                 log.info("[FixPipeline] Step 4: Compiling");
@@ -94,6 +94,13 @@ public class FixPipeline {
             result.setStatus("FAILED");
             result.setErrorMessage(e.getMessage());
             result.setEndTime(System.currentTimeMillis());
+            if (repoDir != null) {
+                try {
+                    gitService.resetHard(repoDir);
+                } catch (Exception cleanupError) {
+                    log.warn("[FixPipeline] Failed to reset working tree after failure: {}", cleanupError.getMessage());
+                }
+            }
         }
 
         return result;
@@ -118,54 +125,128 @@ public class FixPipeline {
     // ---- 私有方法 ----
 
     /**
-     * 应用单个代码变更：在文件中找到 originalCode 替换为 fixedCode
+     * 应用单个代码变更：要求 originalCode 在目标文件中唯一匹配，然后替换为 fixedCode。
+     * 任何路径越界、文件不存在、匹配失败或多次匹配都会中止流水线，绝不整文件覆盖。
      */
     private void applyChange(File repoDir, FixProposal.CodeChange change) throws IOException {
-        File sourceFile = repoDir.toPath().resolve(change.getFile()).toFile();
-        if (!sourceFile.exists()) {
-            log.warn("[FixPipeline] File not found: {}", change.getFile());
-            return;
+        String relativeFile = change.getFile();
+        if (relativeFile == null || relativeFile.trim().isEmpty()) {
+            throw new IllegalArgumentException("变更文件路径为空");
+        }
+        String cleaned = relativeFile.trim().replace('\\', '/');
+        if (cleaned.startsWith("/") || cleaned.matches("^[A-Za-z]:.*")) {
+            throw new IllegalArgumentException("拒绝绝对路径变更: " + relativeFile);
         }
 
-        String content = new String(Files.readAllBytes(sourceFile.toPath()), StandardCharsets.UTF_8);
+        Path repoRoot = repoDir.toPath().toAbsolutePath().normalize();
+        Path sourcePath = repoRoot.resolve(cleaned).normalize();
+        if (!sourcePath.startsWith(repoRoot) || sourcePath.equals(repoRoot)) {
+            throw new IllegalArgumentException("变更文件越出仓库目录: " + relativeFile);
+        }
+        Path gitDir = repoRoot.resolve(".git").normalize();
+        if (sourcePath.startsWith(gitDir)) {
+            throw new IllegalArgumentException("拒绝修改 .git 目录文件: " + relativeFile);
+        }
+        if (!Files.isRegularFile(sourcePath)) {
+            throw new IOException("变更文件不存在: " + relativeFile);
+        }
+        // 解析真实路径，防止仓库内符号链接/联接点指向仓库外或 .git
+        Path realRoot = repoRoot.toRealPath();
+        Path realSource = sourcePath.toRealPath();
+        Path realGitDir = repoRoot.resolve(".git").toAbsolutePath().normalize();
+        if (!realSource.startsWith(realRoot) || realSource.startsWith(realGitDir)) {
+            throw new IllegalArgumentException("变更文件真实路径越出仓库目录: " + relativeFile);
+        }
+
+        String content = new String(Files.readAllBytes(sourcePath), StandardCharsets.UTF_8);
         String original = change.getOriginalCode();
         String fixed = change.getFixedCode();
-
-        if (original != null && !original.isEmpty() && content.contains(original)) {
-            content = content.replaceFirst(Pattern.quote(original), Matcher.quoteReplacement(fixed));
-            Files.write(sourceFile.toPath(), content.getBytes(StandardCharsets.UTF_8));
-            log.info("[FixPipeline] Applied change to {}", change.getFile());
-        } else {
-            log.warn("[FixPipeline] Original code not found in {}, writing fixed code as full content", change.getFile());
-            Files.write(sourceFile.toPath(), fixed.getBytes(StandardCharsets.UTF_8));
+        if (original == null || original.isEmpty()) {
+            throw new IllegalArgumentException("originalCode 为空，无法安全应用变更: " + relativeFile);
         }
+
+        String candidateOriginal = original;
+        if (!content.contains(candidateOriginal) && content.contains("\r\n")) {
+            String crlfOriginal = original.replace("\r\n", "\n").replace("\n", "\r\n");
+            if (content.contains(crlfOriginal)) {
+                candidateOriginal = crlfOriginal;
+            }
+        }
+        if (!content.contains(candidateOriginal) && !content.contains("\r\n")) {
+            String lfOriginal = original.replace("\r\n", "\n");
+            if (content.contains(lfOriginal)) {
+                candidateOriginal = lfOriginal;
+            }
+        }
+
+        int first = content.indexOf(candidateOriginal);
+        if (first < 0) {
+            throw new IllegalStateException("未在文件中找到 originalCode，拒绝覆盖整个文件: " + relativeFile);
+        }
+        int last = content.lastIndexOf(candidateOriginal);
+        if (last != first) {
+            throw new IllegalStateException("originalCode 在文件中出现多次，无法确定修复位置: " + relativeFile);
+        }
+
+        String replacement = fixed;
+        if (content.contains("\r\n") && !replacement.contains("\r\n")) {
+            replacement = replacement.replace("\r\n", "\n").replace("\n", "\r\n");
+        }
+        String updated = content.substring(0, first) + replacement + content.substring(first + candidateOriginal.length());
+        Files.write(sourcePath, updated.getBytes(StandardCharsets.UTF_8));
+        log.info("[FixPipeline] Applied change to {}", relativeFile);
     }
 
     /**
-     * 执行编译
+     * 执行编译；非 0 退出或超时都会抛出异常以中止修复和推送。
      */
     private String compile(File repoDir) throws IOException, InterruptedException {
         String command = props.getBuild().getCommand();
-        ProcessBuilder pb = new ProcessBuilder(command.split("\\s+"));
-        pb.directory(repoDir);
-        pb.redirectErrorStream(true);
-        pb.environment().put("JAVA_HOME", System.getProperty("java.home"));
-
-        Process process = pb.start();
-        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        boolean success = process.waitFor(props.getBuild().getTimeoutMs(), java.util.concurrent.TimeUnit.MILLISECONDS);
-
-        if (!success) {
-            process.destroyForcibly();
-            throw new RuntimeException("Build timed out after " + props.getBuild().getTimeoutMs() + "ms");
+        if (command == null || command.trim().isEmpty()) {
+            throw new IllegalStateException("编译命令为空");
         }
+        long timeoutMs = props.getBuild().getTimeoutMs();
+        File outputFile = File.createTempFile("apm-fix-build-", ".log");
+        try {
+            ProcessBuilder pb = new ProcessBuilder(command.trim().split("\\s+"));
+            pb.directory(repoDir);
+            pb.redirectErrorStream(true);
+            pb.redirectOutput(outputFile);
+            pb.environment().put("JAVA_HOME", System.getProperty("java.home"));
 
-        int exitCode = process.exitValue();
-        if (exitCode != 0) {
-            log.warn("[FixPipeline] Build failed with exit code {}: {}", exitCode, output);
-            return "[WARN] Build exit code=" + exitCode + "\n" + output;
+            Process process = pb.start();
+            boolean finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS);
+            if (!finished) {
+                process.destroyForcibly();
+                process.waitFor(5, TimeUnit.SECONDS);
+                String output = readOutput(outputFile);
+                throw new IllegalStateException("Build timed out after " + timeoutMs + "ms\n" + output);
+            }
+
+            String output = readOutput(outputFile);
+            int exitCode = process.exitValue();
+            if (exitCode != 0) {
+                log.warn("[FixPipeline] Build failed with exit code {}: {}", exitCode, output);
+                throw new IllegalStateException("Build failed with exit code " + exitCode + "\n" + output);
+            }
+            return "[OK] Build succeeded\n" + output;
+        } finally {
+            if (outputFile.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                outputFile.delete();
+            }
         }
+    }
 
-        return "[OK] Build succeeded\n" + output;
+    private String readOutput(File outputFile) {
+        try {
+            String output = new String(Files.readAllBytes(outputFile.toPath()), StandardCharsets.UTF_8);
+            if (output.length() > 20000) {
+                return output.substring(0, 20000) + "\n...(truncated)";
+            }
+            return output;
+        } catch (IOException e) {
+            return "";
+        }
     }
 }

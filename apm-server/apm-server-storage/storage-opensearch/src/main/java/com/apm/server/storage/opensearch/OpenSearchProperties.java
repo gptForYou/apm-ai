@@ -2,6 +2,7 @@ package com.apm.server.storage.opensearch;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -30,6 +31,9 @@ public class OpenSearchProperties {
 
     /** 日志查询最多展开的天数（按天索引避免一次查整个月） */
     private int maxLogDays = 31;
+
+    /** 日志索引日期与 TTL 清理使用的时区，默认 Asia/Shanghai */
+    private String timeZone = "Asia/Shanghai";
 
     public List<String> getUris() {
         return uris;
@@ -77,6 +81,24 @@ public class OpenSearchProperties {
 
     public void setMaxLogDays(int maxLogDays) {
         this.maxLogDays = maxLogDays;
+    }
+
+    public String getTimeZone() {
+        return timeZone;
+    }
+
+    public void setTimeZone(String timeZone) {
+        this.timeZone = timeZone;
+    }
+
+    /** 统一日志索引日期计算与 TTL 清理使用的时区；非法配置回退到 Asia/Shanghai。 */
+    public ZoneId zoneId() {
+        try {
+            return ZoneId.of(timeZone == null || timeZone.trim().isEmpty()
+                    ? "Asia/Shanghai" : timeZone.trim());
+        } catch (Exception e) {
+            return ZoneId.of("Asia/Shanghai");
+        }
     }
 
     /** 日志索引模式，例如 apm-log-* */

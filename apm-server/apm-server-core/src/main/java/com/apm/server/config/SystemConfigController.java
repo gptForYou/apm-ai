@@ -55,7 +55,7 @@ public class SystemConfigController {
         Map<String, Object> result = new HashMap<>();
         result.put("success", true);
         result.put("section", section);
-        result.put("message", "配置已保存，重启后生效");
+        result.put("message", "配置已保存，重启后生效（密钥已加密保存，界面仅显示脱敏值）");
         return ResponseEntity.ok(result);
     }
 
@@ -69,7 +69,7 @@ public class SystemConfigController {
         configService.updateAll(newConfig);
         Map<String, Object> result = new HashMap<>();
         result.put("success", true);
-        result.put("message", "配置已保存，重启后生效");
+        result.put("message", "配置已保存，重启后生效（密钥已加密保存，界面仅显示脱敏值）");
         return ResponseEntity.ok(result);
     }
 }

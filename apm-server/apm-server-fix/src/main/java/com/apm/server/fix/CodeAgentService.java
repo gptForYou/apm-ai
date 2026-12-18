@@ -21,8 +21,6 @@ import java.util.regex.Pattern;
 /**
  * 代码分析 Agent —— 定位问题代码、调用 LLM 生成修复方案
  */
-@org.springframework.stereotype.Service
-@ConditionalOnProperty(prefix = "apm.fix", name = "enabled", havingValue = "true")
 public class CodeAgentService {
 
     private static final Logger log = LoggerFactory.getLogger(CodeAgentService.class);

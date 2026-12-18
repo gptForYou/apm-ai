@@ -106,6 +106,9 @@
           <template #title>
             <span><i class="fas fa-search" style="margin-right: 8px; color: #00d2ff"></i>AI 分析结果</span>
             <a-tag v-if="singleResult.model" color="blue" style="margin-left: 4px">{{ singleResult.model }}</a-tag>
+            <a-tag v-if="singleResult.agentUsed" color="purple" style="margin-left: 4px">
+              Agent · {{ singleResult.toolCallCount || 0 }} 次工具调用
+            </a-tag>
             <a-button type="text" size="small" @click="singleResult = null" style="float: right">
               <i class="fas fa-times"></i>
             </a-button>
@@ -141,6 +144,37 @@
               </a-list-item>
             </a-list>
           </div>
+          <div v-if="singleResult.evidence && singleResult.evidence.length" style="margin-top: 16px">
+            <h4 style="margin-bottom: 8px; color: #e6edf3">
+              <i class="fas fa-link" style="margin-right: 6px; color: #00d2ff"></i>证据
+            </h4>
+            <a-list :bordered="false" :split="false">
+              <a-list-item v-for="(e, i) in singleResult.evidence" :key="i">
+                <i class="fas fa-circle" style="margin-right: 8px; font-size: 6px; color: #00d2ff"></i>
+                {{ e }}
+              </a-list-item>
+            </a-list>
+          </div>
+          <div v-if="singleResult.steps && singleResult.steps.length" style="margin-top: 16px">
+            <h4 style="margin-bottom: 8px; color: #e6edf3">
+              <i class="fas fa-route" style="margin-right: 6px; color: #7c4dff"></i>分析过程
+            </h4>
+            <a-collapse>
+              <a-collapse-panel v-for="step in singleResult.steps" :key="step.step">
+                <template #header>
+                  <a-tag :color="step.success ? 'green' : 'red'" size="small" style="margin-right: 8px">
+                    {{ step.success ? 'OK' : 'FAIL' }}
+                  </a-tag>
+                  <span class="log-msg">#{{ step.step }} {{ step.tool }}</span>
+                  <span style="margin-left: 8px; color: #8b949e; font-size: 12px">{{ step.summary }}</span>
+                </template>
+                <div style="margin-bottom: 6px; color: #8b949e; font-size: 12px">
+                  参数：<span class="log-msg">{{ formatArgs(step.arguments) }}</span>
+                </div>
+                <div v-if="step.observation" class="log-msg" style="white-space: pre-wrap">{{ step.observation }}</div>
+              </a-collapse-panel>
+            </a-collapse>
+          </div>
         </a-card>
 
         <!-- 批量分析结果 -->
@@ -148,6 +182,9 @@
           <template #title>
             <span><i class="fas fa-layer-group" style="margin-right: 8px; color: #7c4dff"></i>批量分析结果</span>
             <a-tag v-if="batchResult.model" color="blue" style="margin-left: 4px">{{ batchResult.model }}</a-tag>
+            <a-tag v-if="batchResult.agentUsed" color="purple" style="margin-left: 4px">
+              Agent · {{ batchResult.toolCallCount || 0 }} 次工具调用
+            </a-tag>
             <a-button type="text" size="small" @click="batchResult = null" style="float: right">
               <i class="fas fa-times"></i>
             </a-button>
@@ -182,6 +219,37 @@
                 {{ s }}
               </a-list-item>
             </a-list>
+          </div>
+          <div v-if="batchResult.evidence && batchResult.evidence.length" style="margin-top: 16px">
+            <h4 style="margin-bottom: 8px; color: #e6edf3">
+              <i class="fas fa-link" style="margin-right: 6px; color: #00d2ff"></i>证据
+            </h4>
+            <a-list :bordered="false" :split="false">
+              <a-list-item v-for="(e, i) in batchResult.evidence" :key="i">
+                <i class="fas fa-circle" style="margin-right: 8px; font-size: 6px; color: #00d2ff"></i>
+                {{ e }}
+              </a-list-item>
+            </a-list>
+          </div>
+          <div v-if="batchResult.steps && batchResult.steps.length" style="margin-top: 16px">
+            <h4 style="margin-bottom: 8px; color: #e6edf3">
+              <i class="fas fa-route" style="margin-right: 6px; color: #7c4dff"></i>分析过程
+            </h4>
+            <a-collapse>
+              <a-collapse-panel v-for="step in batchResult.steps" :key="step.step">
+                <template #header>
+                  <a-tag :color="step.success ? 'green' : 'red'" size="small" style="margin-right: 8px">
+                    {{ step.success ? 'OK' : 'FAIL' }}
+                  </a-tag>
+                  <span class="log-msg">#{{ step.step }} {{ step.tool }}</span>
+                  <span style="margin-left: 8px; color: #8b949e; font-size: 12px">{{ step.summary }}</span>
+                </template>
+                <div style="margin-bottom: 6px; color: #8b949e; font-size: 12px">
+                  参数：<span class="log-msg">{{ formatArgs(step.arguments) }}</span>
+                </div>
+                <div v-if="step.observation" class="log-msg" style="white-space: pre-wrap">{{ step.observation }}</div>
+              </a-collapse-panel>
+            </a-collapse>
           </div>
         </a-card>
       </a-tab-pane>
@@ -383,6 +451,14 @@ const queryColumns = computed(() => {
 
 const levelColor = (l) => ({ DEBUG: 'default', INFO: 'green', WARN: 'orange', ERROR: 'red' })[l] || 'default'
 const truncate = (s, n) => s && s.length > n ? s.substring(0, n) + '...' : s
+const formatArgs = (args) => {
+  if (!args || Object.keys(args).length === 0) return '{}'
+  try {
+    return truncate(JSON.stringify(args), 200)
+  } catch (e) {
+    return String(args)
+  }
+}
 
 // --- Trace 弹框 ---
 const traceModalVisible = ref(false)

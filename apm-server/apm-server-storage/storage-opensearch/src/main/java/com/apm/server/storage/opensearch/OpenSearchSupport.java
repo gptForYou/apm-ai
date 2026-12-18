@@ -11,11 +11,18 @@ import org.opensearch.client.opensearch.core.bulk.BulkOperation;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.text.SimpleDateFormat;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.ResolverStyle;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -289,37 +296,53 @@ public class OpenSearchSupport {
         return false;
     }
 
-    /** 日志查询时按日期范围展开索引名（限制 max-log-days 天）。 */
+    /** 日志查询时按日期范围展开索引名（限制 max-log-days 天，统一使用配置时区）。 */
     public List<String> logIndices(long startTime, long endTime) {
-        List<String> names = new ArrayList<>();
-        java.util.Calendar cal = java.util.Calendar.getInstance();
-        cal.setTimeInMillis(startTime);
-        long startDay = cal.get(java.util.Calendar.YEAR) * 372
-                + cal.get(java.util.Calendar.DAY_OF_YEAR);
-        cal.setTimeInMillis(endTime);
-        long endDay = cal.get(java.util.Calendar.YEAR) * 372
-                + cal.get(java.util.Calendar.DAY_OF_YEAR);
-        int days = (int) Math.min(endDay - startDay, Math.max(1, props.getMaxLogDays()));
-        Date d = new Date(startTime);
-        java.util.Calendar c = java.util.Calendar.getInstance();
-        c.setTime(d);
-        for (int i = 0; i <= days; i++) {
-            names.add(props.logIndex(ymd(c.getTime())));
-            c.add(java.util.Calendar.DAY_OF_MONTH, 1);
+        if (endTime < startTime) {
+            return Collections.emptyList();
+        }
+        ZoneId zone = props.zoneId();
+        LocalDate startDate = Instant.ofEpochMilli(startTime).atZone(zone).toLocalDate();
+        LocalDate endDate = Instant.ofEpochMilli(endTime).atZone(zone).toLocalDate();
+        long spanDays = ChronoUnit.DAYS.between(startDate, endDate) + 1;
+        int count = (int) Math.min(Math.max(1, spanDays), Math.max(1, props.getMaxLogDays()));
+        List<String> names = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            names.add(props.logIndex(YMD_FORMATTER.format(startDate.plusDays(i))));
         }
         return names;
     }
 
+    /** 从按天日志索引名中解析日期；不符合当前前缀或格式时返回 null。 */
+    public LocalDate parseLogIndexDate(String indexName) {
+        if (indexName == null) {
+            return null;
+        }
+        String prefix = props.getIndexPrefix() + "log-";
+        if (!indexName.startsWith(prefix)) {
+            return null;
+        }
+        String suffix = indexName.substring(prefix.length());
+        try {
+            return LocalDate.parse(suffix, YMD_PARSER);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     public String ymd(Date date) {
-        return YMD_FORMAT.format(date);
+        return YMD_FORMATTER.format(
+                Instant.ofEpochMilli(date.getTime()).atZone(props.zoneId()).toLocalDate());
     }
 
     // ------------------------------------------------------------------
     // 通用工具
     // ------------------------------------------------------------------
 
-    private static final java.text.SimpleDateFormat YMD_FORMAT =
-            new java.text.SimpleDateFormat("yyyy.MM.dd", java.util.Locale.US);
+    private static final DateTimeFormatter YMD_FORMATTER =
+            DateTimeFormatter.ofPattern("yyyy.MM.dd", Locale.US);
+    private static final DateTimeFormatter YMD_PARSER =
+            DateTimeFormatter.ofPattern("uuuu.MM.dd", Locale.US).withResolverStyle(ResolverStyle.STRICT);
 
     private static String str(Object o) {
         return o == null ? null : String.valueOf(o);
