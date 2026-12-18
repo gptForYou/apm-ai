@@ -66,6 +66,12 @@ public class SystemConfigEnvironmentPostProcessor implements EnvironmentPostProc
             putScalar(props, "apm.ai.analysis.maxLogsPerRequest", analysis.get("maxLogsPerRequest"));
             putScalar(props, "apm.ai.analysis.windowMs", analysis.get("windowMs"));
             putScalar(props, "apm.ai.analysis.minErrorCount", analysis.get("minErrorCount"));
+            JsonNode agent = analysis.path("agent");
+            putScalar(props, "apm.ai.analysis.agent.enabled", agent.get("enabled"));
+            putScalar(props, "apm.ai.analysis.agent.maxSteps", agent.get("maxSteps"));
+            putScalar(props, "apm.ai.analysis.agent.maxToolCallsPerStep", agent.get("maxToolCallsPerStep"));
+            putScalar(props, "apm.ai.analysis.agent.maxToolResultChars", agent.get("maxToolResultChars"));
+            putScalar(props, "apm.ai.analysis.agent.maxDurationMs", agent.get("maxDurationMs"));
 
             JsonNode ttl = root.path("ttl");
             putScalar(props, "apm.ttl.enabled", ttl.get("enabled"));

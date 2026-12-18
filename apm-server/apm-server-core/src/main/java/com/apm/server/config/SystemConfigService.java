@@ -70,6 +70,16 @@ public class SystemConfigService {
     private long aiAnalysisWindowMs;
     @Value("${apm.ai.analysis.minErrorCount:3}")
     private int aiMinErrorCount;
+    @Value("${apm.ai.analysis.agent.enabled:true}")
+    private boolean aiAgentEnabled;
+    @Value("${apm.ai.analysis.agent.maxSteps:4}")
+    private int aiAgentMaxSteps;
+    @Value("${apm.ai.analysis.agent.maxToolCallsPerStep:3}")
+    private int aiAgentMaxToolCallsPerStep;
+    @Value("${apm.ai.analysis.agent.maxToolResultChars:4000}")
+    private int aiAgentMaxToolResultChars;
+    @Value("${apm.ai.analysis.agent.maxDurationMs:120000}")
+    private long aiAgentMaxDurationMs;
 
     // --- TTL defaults ---
     @Value("${apm.ttl.enabled:true}")
@@ -170,6 +180,13 @@ public class SystemConfigService {
         aiAnalysis.put("maxLogsPerRequest", aiMaxLogsPerRequest);
         aiAnalysis.put("windowMs", aiAnalysisWindowMs);
         aiAnalysis.put("minErrorCount", aiMinErrorCount);
+        Map<String, Object> aiAgent = new LinkedHashMap<>();
+        aiAgent.put("enabled", aiAgentEnabled);
+        aiAgent.put("maxSteps", aiAgentMaxSteps);
+        aiAgent.put("maxToolCallsPerStep", aiAgentMaxToolCallsPerStep);
+        aiAgent.put("maxToolResultChars", aiAgentMaxToolResultChars);
+        aiAgent.put("maxDurationMs", aiAgentMaxDurationMs);
+        aiAnalysis.put("agent", aiAgent);
         ai.put("analysis", aiAnalysis);
         return ai;
     }

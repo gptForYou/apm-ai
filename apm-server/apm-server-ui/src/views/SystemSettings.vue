@@ -141,6 +141,78 @@
           </a-form>
         </a-card>
 
+        <a-card title="自动化阶段与权限" :bordered="true" style="margin-bottom: 16px">
+          <template #title>
+            <span><i class="fas fa-layer-group" style="margin-right: 8px; color: #7c4dff"></i>自动化阶段与权限</span>
+          </template>
+          <div style="margin-bottom: 12px">
+            <a-tag color="purple">{{ currentStageLabel }}</a-tag>
+          </div>
+          <a-alert type="info" show-icon style="margin-bottom: 16px">
+            <template #message>阶段开关只授予对应权限</template>
+            <template #description>
+              开启“只读分析”不会获得写文件或 Shell 权限；开启“人工确认修复”仍需人工确认后才会应用补丁。
+              自动修复与完全自主当前未开放。
+            </template>
+          </a-alert>
+          <a-row :gutter="16">
+            <a-col :span="6">
+              <a-card size="small" :bordered="true" style="height: 100%">
+                <div style="display: flex; justify-content: space-between; align-items: center">
+                  <strong>1. 只读分析 Agent</strong>
+                  <a-switch v-model:checked="config.ai.analysis.agent.enabled" />
+                </div>
+                <div class="field-hint">日志 / Trace / 指标 / 拓扑只读查询；禁止写文件、Shell、Git。</div>
+              </a-card>
+            </a-col>
+            <a-col :span="6">
+              <a-card size="small" :bordered="true" style="height: 100%">
+                <div style="display: flex; justify-content: space-between; align-items: center">
+                  <strong>2. 人工确认修复</strong>
+                  <a-switch v-model:checked="config.fix.enabled" />
+                </div>
+                <div class="field-hint">生成补丁方案，人工确认后应用、编译、失败回滚、推送修复分支。</div>
+              </a-card>
+            </a-col>
+            <a-col :span="6">
+              <a-card size="small" :bordered="true" style="height: 100%">
+                <div style="display: flex; justify-content: space-between; align-items: center">
+                  <strong>3. 自动修复</strong>
+                  <a-tooltip title="需要沙箱、策略引擎、审批、审计与回滚机制，当前版本未开放">
+                    <a-switch :checked="false" disabled />
+                  </a-tooltip>
+                </div>
+                <div class="field-hint">未开放；不允许 Agent 在无人确认时直接改代码或推送。</div>
+              </a-card>
+            </a-col>
+            <a-col :span="6">
+              <a-card size="small" :bordered="true" style="height: 100%">
+                <div style="display: flex; justify-content: space-between; align-items: center">
+                  <strong>4. 完全自主</strong>
+                  <a-tooltip title="完全自主需要独立沙箱、最小权限、预算、审批与完整审计，当前版本未开放">
+                    <a-switch :checked="false" disabled />
+                  </a-tooltip>
+                </div>
+                <div class="field-hint">未开放；不允许任意 Shell、任意文件修改和无人审批部署。</div>
+              </a-card>
+            </a-col>
+          </a-row>
+          <a-descriptions :column="2" bordered size="small" style="margin-top: 16px">
+            <a-descriptions-item label="只读分析权限">
+              <a-tag color="green">允许</a-tag> 读取日志、Trace、指标、拓扑、服务列表
+            </a-descriptions-item>
+            <a-descriptions-item label="写操作权限">
+              <a-tag color="red">禁止</a-tag> 写文件、执行 Shell、Git 操作、Push
+            </a-descriptions-item>
+            <a-descriptions-item label="人工确认修复权限">
+              <a-tag color="blue">受控</a-tag> 生成补丁、人工确认后应用、编译、失败回滚、推送修复分支
+            </a-descriptions-item>
+            <a-descriptions-item label="自动修复 / 完全自主">
+              <a-tag color="default">未开放</a-tag> 需要沙箱、策略、审批、审计与回滚机制
+            </a-descriptions-item>
+          </a-descriptions>
+        </a-card>
+
         <a-card title="缓存配置" :bordered="true" style="margin-bottom: 16px">
           <template #title>
             <span><i class="fas fa-database" style="margin-right: 8px; color: #ffb74d"></i>缓存配置</span>
@@ -263,14 +335,15 @@
               支持 HTTPS 协议的 Git 仓库（GitHub / Gitee / GitLab 等）。
             </template>
           </a-alert>
+          <a-alert type="info" show-icon style="margin-bottom: 16px">
+            <template #message>人工确认修复开关</template>
+            <template #description>
+              请在“AI 智能分析 → 自动化阶段与权限”中开启“人工确认修复”。开启后仍需人工确认才会应用补丁。
+            </template>
+          </a-alert>
           <a-form layout="vertical" :model="config.fix">
             <a-row :gutter="24">
-              <a-col :span="8">
-                <a-form-item label="启用 AI 修复">
-                  <a-switch v-model:checked="config.fix.enabled" />
-                </a-form-item>
-              </a-col>
-              <a-col :span="16">
+              <a-col :span="24">
                 <a-form-item label="仓库地址 (HTTPS)">
                   <a-input v-model:value="config.fix.repoUrl" placeholder="https://gitee.com/user/repo.git" />
                 </a-form-item>
@@ -808,6 +881,12 @@ const isFreeModel = computed(() => {
   return model.includes('free') || model.includes('conatus')
 })
 
+const currentStageLabel = computed(() => {
+  if (config.fix.enabled) return '当前：人工确认修复'
+  if (config.ai.analysis.agent.enabled) return '当前：只读分析'
+  return '当前：AI 自动化关闭'
+})
+
 function filterModelOption(input, option) {
   const text = String(input || '').toLowerCase()
   return String(option.value || '').toLowerCase().includes(text)
@@ -898,7 +977,12 @@ const config = reactive({
     maxTokens: 2048,
     temperature: 0.3,
     cache: { enabled: true, maxEntries: 200, ttlMinutes: 30 },
-    analysis: { maxLogsPerRequest: 50, windowMs: 3600000, minErrorCount: 3 }
+    analysis: {
+      maxLogsPerRequest: 50,
+      windowMs: 3600000,
+      minErrorCount: 3,
+      agent: { enabled: true, maxSteps: 4, maxToolCallsPerStep: 3, maxToolResultChars: 4000, maxDurationMs: 120000 }
+    }
   },
   ttl: {
     enabled: true,
@@ -952,7 +1036,13 @@ async function loadConfig() {
     const resp = await axios.get('/api/config')
     const data = resp.data
     if (data.ai) {
+      const defaultCache = config.ai.cache
+      const defaultAnalysis = config.ai.analysis
+      const defaultAgent = config.ai.analysis.agent
       Object.assign(config.ai, data.ai)
+      config.ai.cache = { ...defaultCache, ...(data.ai.cache || {}) }
+      config.ai.analysis = { ...defaultAnalysis, ...(data.ai.analysis || {}) }
+      config.ai.analysis.agent = { ...defaultAgent, ...((data.ai.analysis || {}).agent || {}) }
       config.ai.baseUrl = toBaseUrl(data.ai.endpoint || config.ai.endpoint)
       provider.value = detectProvider(config.ai.baseUrl)
     }
