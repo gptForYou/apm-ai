@@ -12,7 +12,7 @@
 
     <a-tabs v-model:activeKey="activeTab" type="card">
       <!-- ==================== AI 配置 ==================== -->
-      <a-tab-pane key="ai" tab="AI 智能分析">
+      <a-tab-pane key="ai" tab="AI 智能分析与修复">
         <a-card title="模型服务配置" :bordered="true" style="margin-bottom: 16px">
           <template #title>
             <span><i class="fas fa-robot" style="margin-right: 8px; color: #00d2ff"></i>模型服务配置</span>
@@ -92,17 +92,19 @@
               </a-col>
             </a-row>
             <a-row :gutter="24">
-              <a-col :span="8">
+              <a-col :span="12">
                 <a-form-item label="超时时间 (ms)">
                   <a-input-number v-model:value="config.ai.timeoutMs" :min="5000" :max="120000" :step="5000" style="width: 100%" />
                 </a-form-item>
               </a-col>
-              <a-col :span="8">
+              <a-col :span="12">
                 <a-form-item label="最大 Token 数">
                   <a-input-number v-model:value="config.ai.maxTokens" :min="256" :max="8192" :step="256" style="width: 100%" />
                 </a-form-item>
               </a-col>
-              <a-col :span="8">
+            </a-row>
+            <a-row :gutter="24">
+              <a-col :span="24">
                 <a-form-item label="Temperature">
                   <a-slider v-model:value="config.ai.temperature" :min="0" :max="1" :step="0.1" :marks="{0:'精确',0.5:'均衡',1:'创意'}" />
                 </a-form-item>
@@ -269,61 +271,9 @@
             </a-row>
           </a-form>
         </a-card>
-      </a-tab-pane>
 
-      <!-- ==================== 定时任务配置 ==================== -->
-      <a-tab-pane key="ttl" tab="定时任务">
-        <a-card title="数据保留策略 (TTL)" :bordered="true" style="margin-bottom: 16px">
-          <template #title>
-            <span><i class="fas fa-clock" style="margin-right: 8px; color: #ce93d8"></i>数据保留策略 (TTL)</span>
-          </template>
-          <a-alert type="info" show-icon style="margin-bottom: 16px">
-            <template #message>数据保留说明</template>
-            <template #description>
-              超过保留天数的 Trace、日志、JVM 指标数据将被自动清理。建议生产环境保留 7~30 天。
-            </template>
-          </a-alert>
-          <a-form layout="vertical" :model="config.ttl">
-            <a-row :gutter="24">
-              <a-col :span="8">
-                <a-form-item label="启用定时清理">
-                  <a-switch v-model:checked="config.ttl.enabled" />
-                </a-form-item>
-              </a-col>
-              <a-col :span="8">
-                <a-form-item label="数据保留天数">
-                  <a-input-number v-model:value="config.ttl.retentionDays" :min="1" :max="365" style="width: 100%" />
-                </a-form-item>
-              </a-col>
-              <a-col :span="8">
-                <a-form-item label="清理间隔 (小时)">
-                  <a-input-number v-model:value="config.ttl.cleanupIntervalHours" :min="1" :max="72" style="width: 100%" />
-                </a-form-item>
-              </a-col>
-            </a-row>
-          </a-form>
-        </a-card>
+        <a-divider orientation="left" style="color: #8b949e">AI 修复（人工确认）</a-divider>
 
-        <a-card title="存储概览" :bordered="true">
-          <template #title>
-            <span><i class="fas fa-hdd" style="margin-right: 8px; color: #4fc3f7"></i>存储概览</span>
-          </template>
-          <a-descriptions :column="3" bordered size="small">
-            <a-descriptions-item label="存储类型">
-              <a-tag color="blue">{{ storageType }}</a-tag>
-            </a-descriptions-item>
-            <a-descriptions-item label="保留策略">
-              {{ config.ttl.retentionDays }} 天
-            </a-descriptions-item>
-            <a-descriptions-item label="清理周期">
-              每 {{ config.ttl.cleanupIntervalHours }} 小时
-            </a-descriptions-item>
-          </a-descriptions>
-        </a-card>
-      </a-tab-pane>
-
-      <!-- ==================== AI 修复配置 ==================== -->
-      <a-tab-pane key="fix" tab="AI 修复">
         <a-card title="代码仓库配置" :bordered="true" style="margin-bottom: 16px">
           <template #title>
             <span><i class="fab fa-git-alt" style="margin-right: 8px; color: #f05032"></i>代码仓库配置</span>
@@ -338,7 +288,7 @@
           <a-alert type="info" show-icon style="margin-bottom: 16px">
             <template #message>人工确认修复开关</template>
             <template #description>
-              请在“AI 智能分析 → 自动化阶段与权限”中开启“人工确认修复”。开启后仍需人工确认才会应用补丁。
+              请在本页“自动化阶段与权限”中开启“人工确认修复”。开启后仍需人工确认才会应用补丁。
             </template>
           </a-alert>
           <a-form layout="vertical" :model="config.fix">
@@ -413,12 +363,14 @@
           </template>
           <a-form layout="vertical" :model="config.fix">
             <a-row :gutter="24">
-              <a-col :span="8">
+              <a-col :span="12">
                 <a-form-item label="最大 Token 数">
                   <a-input-number v-model:value="config.fix.maxTokens" :min="1024" :max="8192" :step="256" style="width: 100%" />
                 </a-form-item>
               </a-col>
-              <a-col :span="8">
+            </a-row>
+            <a-row :gutter="24">
+              <a-col :span="24">
                 <a-form-item label="Temperature">
                   <a-slider v-model:value="config.fix.temperature" :min="0" :max="1" :step="0.05" :marks="{0:'精确',0.1:'推荐',0.5:'均衡'}" />
                 </a-form-item>
@@ -427,6 +379,59 @@
           </a-form>
         </a-card>
       </a-tab-pane>
+
+      <!-- ==================== 定时任务配置 ==================== -->
+      <a-tab-pane key="ttl" tab="定时任务">
+        <a-card title="数据保留策略 (TTL)" :bordered="true" style="margin-bottom: 16px">
+          <template #title>
+            <span><i class="fas fa-clock" style="margin-right: 8px; color: #ce93d8"></i>数据保留策略 (TTL)</span>
+          </template>
+          <a-alert type="info" show-icon style="margin-bottom: 16px">
+            <template #message>数据保留说明</template>
+            <template #description>
+              超过保留天数的 Trace、日志、JVM 指标数据将被自动清理。建议生产环境保留 7~30 天。
+            </template>
+          </a-alert>
+          <a-form layout="vertical" :model="config.ttl">
+            <a-row :gutter="24">
+              <a-col :span="8">
+                <a-form-item label="启用定时清理">
+                  <a-switch v-model:checked="config.ttl.enabled" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="8">
+                <a-form-item label="数据保留天数">
+                  <a-input-number v-model:value="config.ttl.retentionDays" :min="1" :max="365" style="width: 100%" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="8">
+                <a-form-item label="清理间隔 (小时)">
+                  <a-input-number v-model:value="config.ttl.cleanupIntervalHours" :min="1" :max="72" style="width: 100%" />
+                </a-form-item>
+              </a-col>
+            </a-row>
+          </a-form>
+        </a-card>
+
+        <a-card title="存储概览" :bordered="true">
+          <template #title>
+            <span><i class="fas fa-hdd" style="margin-right: 8px; color: #4fc3f7"></i>存储概览</span>
+          </template>
+          <a-descriptions :column="3" bordered size="small">
+            <a-descriptions-item label="存储类型">
+              <a-tag color="blue">{{ storageType }}</a-tag>
+            </a-descriptions-item>
+            <a-descriptions-item label="保留策略">
+              {{ config.ttl.retentionDays }} 天
+            </a-descriptions-item>
+            <a-descriptions-item label="清理周期">
+              每 {{ config.ttl.cleanupIntervalHours }} 小时
+            </a-descriptions-item>
+          </a-descriptions>
+        </a-card>
+      </a-tab-pane>
+
+
 
       <!-- ==================== Arthas 诊断配置 ==================== -->
       <a-tab-pane key="arthas" tab="Arthas 诊断">
