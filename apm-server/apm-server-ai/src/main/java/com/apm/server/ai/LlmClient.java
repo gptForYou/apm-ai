@@ -61,6 +61,29 @@ public class LlmClient {
             body.put("model", config.getModel());
             body.put("temperature", config.getTemperature());
             body.put("max_tokens", config.getMaxTokens());
+            if (config.getTopP() >= 0 && config.getTopP() < 1.0) {
+                body.put("top_p", config.getTopP());
+            }
+            if (config.getTopK() > 0) {
+                body.put("top_k", config.getTopK());
+            }
+            if (config.getFrequencyPenalty() != 0.0) {
+                body.put("frequency_penalty", config.getFrequencyPenalty());
+            }
+            if (config.getPresencePenalty() != 0.0) {
+                body.put("presence_penalty", config.getPresencePenalty());
+            }
+            List<String> stops = parseStop(config.getStop());
+            if (!stops.isEmpty()) {
+                ArrayNode stopNode = body.putArray("stop");
+                for (String s : stops) {
+                    stopNode.add(s);
+                }
+            }
+            if (config.getSeed() != null) {
+                body.put("seed", config.getSeed());
+            }
+            applyExtraBody(body, config.getExtraBody());
 
             ArrayNode messages = body.putArray("messages");
             if (systemPrompt != null && !systemPrompt.isEmpty()) {
@@ -118,6 +141,47 @@ public class LlmClient {
         ObjectNode node = messages.addObject();
         node.put("role", role == null ? "user" : role);
         node.put("content", content == null ? "" : content);
+    }
+
+    private static final List<String> RESERVED_BODY_FIELDS = java.util.Arrays.asList(
+            "model", "messages", "temperature", "max_tokens",
+            "top_p", "top_k", "frequency_penalty", "presence_penalty", "stop", "seed", "stream");
+
+    private List<String> parseStop(String raw) {
+        List<String> result = new ArrayList<>();
+        if (raw == null || raw.trim().isEmpty()) {
+            return result;
+        }
+        String[] parts = raw.split("[\\r\\n,]+");
+        for (String part : parts) {
+            String value = part.trim();
+            if (!value.isEmpty() && result.size() < 4) {
+                result.add(value);
+            }
+        }
+        return result;
+    }
+
+    private void applyExtraBody(ObjectNode body, String extraBody) {
+        if (extraBody == null || extraBody.trim().isEmpty()) {
+            return;
+        }
+        try {
+            JsonNode extra = mapper.readTree(extraBody);
+            if (extra == null || !extra.isObject()) {
+                log.warn("[LLM] extraBody must be a JSON object, ignored");
+                return;
+            }
+            java.util.Iterator<String> names = extra.fieldNames();
+            while (names.hasNext()) {
+                String name = names.next();
+                if (!RESERVED_BODY_FIELDS.contains(name)) {
+                    body.set(name, extra.get(name));
+                }
+            }
+        } catch (Exception e) {
+            log.warn("[LLM] Invalid extraBody JSON ignored: {}", e.getMessage());
+        }
     }
 
     /**

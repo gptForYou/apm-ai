@@ -41,12 +41,6 @@
                   </a-select>
                 </a-form-item>
               </a-col>
-              <a-col :span="12">
-                <a-form-item label="启用 AI 分析">
-                  <a-switch v-model:checked="config.ai.enabled" />
-                  <span class="field-hint" style="margin-left: 8px">关闭后 AI 接口不可用</span>
-                </a-form-item>
-              </a-col>
             </a-row>
             <a-row :gutter="24">
               <a-col :span="24">
@@ -110,6 +104,55 @@
                 </a-form-item>
               </a-col>
             </a-row>
+            <a-row :gutter="24">
+              <a-col :span="24">
+                <a-form-item label="Top P（核采样）">
+                  <a-slider v-model:value="config.ai.topP" :min="0" :max="1" :step="0.05" :marks="{0:'0',0.5:'0.5',1:'1.0（默认）'}" />
+                </a-form-item>
+              </a-col>
+            </a-row>
+            <a-row :gutter="24">
+              <a-col :span="8">
+                <a-form-item label="Top K">
+                  <a-input-number v-model:value="config.ai.topK" :min="0" :max="1000" :step="1" style="width: 100%" placeholder="0 表示不发送" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="8">
+                <a-form-item label="频率惩罚 (frequency_penalty)">
+                  <a-input-number v-model:value="config.ai.frequencyPenalty" :min="-2" :max="2" :step="0.1" style="width: 100%" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="8">
+                <a-form-item label="存在惩罚 (presence_penalty)">
+                  <a-input-number v-model:value="config.ai.presencePenalty" :min="-2" :max="2" :step="0.1" style="width: 100%" />
+                </a-form-item>
+              </a-col>
+            </a-row>
+            <a-row :gutter="24">
+              <a-col :span="12">
+                <a-form-item label="Stop 停止词">
+                  <a-input v-model:value="config.ai.stop" placeholder="多个停止词用逗号或换行分隔，留空不发送" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="12">
+                <a-form-item label="Seed 随机种子">
+                  <a-input-number v-model:value="config.ai.seed" :min="0" :max="2147483647" :step="1" style="width: 100%" placeholder="留空不发送" />
+                </a-form-item>
+              </a-col>
+            </a-row>
+            <a-row :gutter="24">
+              <a-col :span="24">
+                <a-form-item label="自定义请求参数 (JSON)">
+                  <a-textarea
+                    v-model:value="config.ai.extraBody"
+                    :rows="3"
+                    placeholder='可选，JSON 对象，例如 {"thinking":{"type":"disabled"}} 或 {"enable_thinking":false}'
+                    class="mono"
+                  />
+                  <div class="field-hint">会合并到 /chat/completions 请求体，用于厂商扩展参数；不会覆盖 model / messages / temperature 等核心字段。</div>
+                </a-form-item>
+              </a-col>
+            </a-row>
             <a-alert
               v-if="provider === 'ollama'"
               type="info"
@@ -142,11 +185,6 @@
             />
           </a-form>
         </a-card>
-
-<a-divider orientation="left" style="color: #8b949e">
-          <span>AI 修复配置</span>
-          <a-tag color="purple" style="margin-left: 8px">{{ currentStageName }}</a-tag>
-        </a-divider>
 
         <a-card title="代码仓库配置" :bordered="true" style="margin-bottom: 16px">
           <template #title>
@@ -232,28 +270,6 @@
           </a-form>
         </a-card>
 
-        <a-card title="AI 参数" :bordered="true">
-          <template #title>
-            <span><i class="fas fa-brain" style="margin-right: 8px; color: #00d2ff"></i>AI 修复参数</span>
-          </template>
-          <a-form layout="vertical" :model="config.fix">
-            <a-row :gutter="24">
-              <a-col :span="12">
-                <a-form-item label="最大 Token 数">
-                  <a-input-number v-model:value="config.fix.maxTokens" :min="1024" :max="8192" :step="256" style="width: 100%" />
-                </a-form-item>
-              </a-col>
-            </a-row>
-            <a-row :gutter="24">
-              <a-col :span="24">
-                <a-form-item label="Temperature">
-                  <a-slider v-model:value="config.fix.temperature" :min="0" :max="1" :step="0.05" :marks="{0:'精确',0.1:'推荐',0.5:'均衡'}" />
-                </a-form-item>
-              </a-col>
-            </a-row>
-          </a-form>
-        </a-card>
-
         <a-card id="autonomy-stage-card" title="自动化阶段与权限" :bordered="true" style="margin-bottom: 16px">
           <template #title>
             <span><i class="fas fa-layer-group" style="margin-right: 8px; color: #7c4dff"></i>自动化阶段与权限</span>
@@ -261,13 +277,13 @@
           <a-radio-group v-model:value="autonomyStage" style="width: 100%">
             <div class="stage-head">
               <a-tag color="purple">{{ currentStageLabel }}</a-tag>
-              <a-radio value="off" class="stage-off-radio">关闭 AI 自动化</a-radio>
+              <a-radio value="off" class="stage-off-radio">关闭 AI（接口不可用）</a-radio>
               <span class="field-hint">一次只能选择一个阶段，阶段决定授予的权限</span>
             </div>
             <a-alert type="info" show-icon style="margin-bottom: 16px">
               <template #message>单选阶段，只授予对应权限</template>
               <template #description>
-                选择“只读分析”不会获得写文件或 Shell 权限；选择“人工确认修复”仍需人工确认后才会应用补丁；
+                选择“关闭 AI”后 AI 接口与修复均不可用；选择“只读分析”不会获得写文件或 Shell 权限；选择“人工确认修复”仍需人工确认后才会应用补丁；
                 “自动修复”与“完全自主”会在生成方案后自动应用补丁并推送修复分支，无需人工确认。
               </template>
             </a-alert>
@@ -895,6 +911,7 @@ const autonomyStage = computed({
     if (!config.ai.autonomy) config.ai.autonomy = { stage: 'readonly' }
     config.ai.autonomy.stage = value
     const readOnlyOrAbove = value === 'readonly' || value === 'confirm-fix' || value === 'auto-fix' || value === 'autonomous'
+    config.ai.enabled = readOnlyOrAbove
     config.ai.analysis.agent.enabled = readOnlyOrAbove
     config.fix.enabled = value === 'confirm-fix' || value === 'auto-fix' || value === 'autonomous'
   }
@@ -904,16 +921,14 @@ const isAutoApplyStage = computed(() => autonomyStage.value === 'auto-fix' || au
 
 const currentStageLabel = computed(() => {
   const labels = {
-    off: '当前：AI 自动化关闭',
+    off: '当前：AI 已关闭',
     readonly: '当前：只读分析',
     'confirm-fix': '当前：人工确认修复',
     'auto-fix': '当前：自动修复',
     autonomous: '当前：完全自主'
   }
-  return labels[autonomyStage.value] || '当前：AI 自动化关闭'
+  return labels[autonomyStage.value] || '当前：AI 已关闭'
 })
-
-const currentStageName = computed(() => currentStageLabel.value.replace('当前：', ''))
 
 const fixStageAlert = computed(() => {
   switch (autonomyStage.value) {
@@ -944,8 +959,8 @@ const fixStageAlert = computed(() => {
     default:
       return {
         type: 'warning',
-        title: '当前阶段为“AI 自动化关闭”，修复配置暂不生效',
-        description: '需在“自动化阶段与权限”中选择阶段 2/3/4 后，AI 修复才会启用。'
+        title: '当前阶段为“关闭 AI”，AI 接口与修复均不可用',
+        description: '需在“自动化阶段与权限”中选择阶段 1/2/3/4 后，AI 分析与修复才会启用。'
       }
   }
 })
@@ -1043,6 +1058,13 @@ const config = reactive({
     timeoutMs: 60000,
     maxTokens: 2048,
     temperature: 0.3,
+    topP: 1.0,
+    topK: 0,
+    frequencyPenalty: 0.0,
+    presencePenalty: 0.0,
+    stop: '',
+    seed: null,
+    extraBody: '',
     cache: { enabled: true, maxEntries: 200, ttlMinutes: 30 },
     analysis: {
       maxLogsPerRequest: 50,
@@ -1134,10 +1156,23 @@ async function loadStorageType() {
 }
 
 async function saveAll() {
+  const extra = (config.ai.extraBody || '').trim()
+  if (extra) {
+    try {
+      const parsed = JSON.parse(extra)
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        message.warning('自定义请求参数必须是 JSON 对象')
+        return
+      }
+    } catch (e) {
+      message.warning('自定义请求参数不是合法 JSON: ' + e.message)
+      return
+    }
+  }
   saving.value = true
   saved.value = false
   try {
-    const aiPayload = { ...config.ai, endpoint: resolvedEndpoint.value }
+    const aiPayload = { ...config.ai, endpoint: resolvedEndpoint.value, enabled: autonomyStage.value !== 'off' }
     delete aiPayload.baseUrl
     await axios.put('/api/config', {
       ai: aiPayload,

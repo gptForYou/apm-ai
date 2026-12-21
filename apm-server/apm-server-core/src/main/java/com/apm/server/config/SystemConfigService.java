@@ -56,6 +56,20 @@ public class SystemConfigService {
     private int aiMaxTokens;
     @Value("${apm.ai.llm.temperature:0.3}")
     private double aiTemperature;
+    @Value("${apm.ai.llm.topP:1.0}")
+    private double aiTopP;
+    @Value("${apm.ai.llm.topK:0}")
+    private int aiTopK;
+    @Value("${apm.ai.llm.frequencyPenalty:0.0}")
+    private double aiFrequencyPenalty;
+    @Value("${apm.ai.llm.presencePenalty:0.0}")
+    private double aiPresencePenalty;
+    @Value("${apm.ai.llm.stop:}")
+    private String aiStop;
+    @Value("${apm.ai.llm.seed:}")
+    private Integer aiSeed;
+    @Value("${apm.ai.llm.extraBody:}")
+    private String aiExtraBody;
     @Value("${apm.ai.enabled:true}")
     private boolean aiEnabled;
     @Value("${apm.ai.cache.enabled:true}")
@@ -149,7 +163,9 @@ public class SystemConfigService {
             added |= ensureSection("arthas", this::buildArthasSection);
             added |= ensureSection("fix", this::buildFixSection);
             added |= ensureAiAutonomy();
-            if (changed || added) {
+            added |= ensureAiLlmFields();
+            boolean synced = normalizeExistingAi();
+            if (changed || added || synced) {
                 saveToFile();
             }
         }
@@ -174,6 +190,13 @@ public class SystemConfigService {
         ai.put("timeoutMs", aiTimeoutMs);
         ai.put("maxTokens", aiMaxTokens);
         ai.put("temperature", aiTemperature);
+        ai.put("topP", aiTopP);
+        ai.put("topK", aiTopK);
+        ai.put("frequencyPenalty", aiFrequencyPenalty);
+        ai.put("presencePenalty", aiPresencePenalty);
+        ai.put("stop", aiStop == null ? "" : aiStop);
+        ai.put("seed", aiSeed);
+        ai.put("extraBody", aiExtraBody == null ? "" : aiExtraBody);
         Map<String, Object> aiCache = new LinkedHashMap<>();
         aiCache.put("enabled", aiCacheEnabled);
         aiCache.put("maxEntries", aiCacheMaxEntries);
@@ -264,6 +287,38 @@ public class SystemConfigService {
         return true;
     }
 
+    /**
+     * 兼容旧配置文件：补齐 ai 段大模型通用参数默认值。
+     */
+    @SuppressWarnings("unchecked")
+    private boolean ensureAiLlmFields() {
+        Object aiObj = config.get("ai");
+        if (!(aiObj instanceof Map)) {
+            return false;
+        }
+        Map<String, Object> ai = (Map<String, Object>) aiObj;
+        boolean added = false;
+        added |= putIfAbsent(ai, "topP", aiTopP);
+        added |= putIfAbsent(ai, "topK", aiTopK);
+        added |= putIfAbsent(ai, "frequencyPenalty", aiFrequencyPenalty);
+        added |= putIfAbsent(ai, "presencePenalty", aiPresencePenalty);
+        added |= putIfAbsent(ai, "stop", aiStop == null ? "" : aiStop);
+        added |= putIfAbsent(ai, "seed", aiSeed);
+        added |= putIfAbsent(ai, "extraBody", aiExtraBody == null ? "" : aiExtraBody);
+        if (added) {
+            logger.info("[SystemConfig] Added missing ai LLM parameter defaults");
+        }
+        return added;
+    }
+
+    private boolean putIfAbsent(Map<String, Object> map, String key, Object value) {
+        if (!map.containsKey(key)) {
+            map.put(key, value);
+            return true;
+        }
+        return false;
+    }
+
     private String normalizeStage(String stage) {
         if (stage == null) {
             return "readonly";
@@ -282,16 +337,151 @@ public class SystemConfigService {
     }
 
     /**
-     * 校验并归一化 AI 自动化阶段，避免非法值写入配置。
+     * 校验并归一化 AI 自动化阶段；阶段是唯一开关：
+     * off 关闭 AI 接口与 Agent，其余阶段启用 AI 接口与只读 Agent。
+     * 返回值表示配置是否发生变化。
      */
     @SuppressWarnings("unchecked")
-    private void normalizeAutonomy(Map<String, Object> aiSection) {
+    private boolean normalizeAutonomy(Map<String, Object> aiSection) {
         Object autonomyObj = aiSection.get("autonomy");
         if (!(autonomyObj instanceof Map)) {
-            return;
+            return false;
         }
         Map<String, Object> autonomy = (Map<String, Object>) autonomyObj;
-        autonomy.put("stage", normalizeStage(autonomy.get("stage") == null ? null : String.valueOf(autonomy.get("stage"))));
+        String stage = normalizeStage(autonomy.get("stage") == null ? null : String.valueOf(autonomy.get("stage")));
+        boolean changed = !stage.equals(autonomy.get("stage"));
+        autonomy.put("stage", stage);
+
+        boolean enabled = !"off".equals(stage);
+        if (!Boolean.valueOf(enabled).equals(aiSection.get("enabled"))) {
+            aiSection.put("enabled", enabled);
+            changed = true;
+        }
+        Object analysisObj = aiSection.get("analysis");
+        if (analysisObj instanceof Map) {
+            Map<String, Object> analysis = (Map<String, Object>) analysisObj;
+            Object agentObj = analysis.get("agent");
+            if (agentObj instanceof Map) {
+                Map<String, Object> agent = (Map<String, Object>) agentObj;
+                if (!Boolean.valueOf(enabled).equals(agent.get("enabled"))) {
+                    agent.put("enabled", enabled);
+                    changed = true;
+                }
+            }
+        }
+        return changed;
+    }
+
+    /**
+     * 按阶段同步 fix.enabled：阶段 2/3/4 启用修复，off/readonly 禁用。
+     */
+    @SuppressWarnings("unchecked")
+    private boolean syncFixEnabledFromStage() {
+        Object aiObj = config.get("ai");
+        Object fixObj = config.get("fix");
+        if (!(aiObj instanceof Map) || !(fixObj instanceof Map)) {
+            return false;
+        }
+        Object autonomyObj = ((Map<String, Object>) aiObj).get("autonomy");
+        if (!(autonomyObj instanceof Map)) {
+            return false;
+        }
+        String stage = normalizeStage(String.valueOf(((Map<String, Object>) autonomyObj).get("stage")));
+        boolean enabled = "confirm-fix".equals(stage) || "auto-fix".equals(stage) || "autonomous".equals(stage);
+        Map<String, Object> fix = (Map<String, Object>) fixObj;
+        if (!Boolean.valueOf(enabled).equals(fix.get("enabled"))) {
+            fix.put("enabled", enabled);
+            return true;
+        }
+        return false;
+    }
+
+    @SuppressWarnings("unchecked")
+    private boolean normalizeExistingAi() {
+        Object aiObj = config.get("ai");
+        if (!(aiObj instanceof Map)) {
+            return false;
+        }
+        Map<String, Object> ai = (Map<String, Object>) aiObj;
+        boolean changed = normalizeAutonomy(ai);
+        changed |= syncFixEnabledFromStage();
+        return changed;
+    }
+
+    /**
+     * 校验并归一化大模型通用参数，避免非法值写入配置。
+     */
+    private void normalizeLlmParams(Map<String, Object> aiSection) {
+        if (aiSection.containsKey("topP")) {
+            aiSection.put("topP", clamp(asDouble(aiSection.get("topP"), 1.0), 0.0, 1.0));
+        }
+        if (aiSection.containsKey("topK")) {
+            aiSection.put("topK", Math.max(0, asInt(aiSection.get("topK"), 0)));
+        }
+        if (aiSection.containsKey("frequencyPenalty")) {
+            aiSection.put("frequencyPenalty", clamp(asDouble(aiSection.get("frequencyPenalty"), 0.0), -2.0, 2.0));
+        }
+        if (aiSection.containsKey("presencePenalty")) {
+            aiSection.put("presencePenalty", clamp(asDouble(aiSection.get("presencePenalty"), 0.0), -2.0, 2.0));
+        }
+        if (aiSection.containsKey("stop")) {
+            Object stop = aiSection.get("stop");
+            aiSection.put("stop", stop == null ? "" : String.valueOf(stop).trim());
+        }
+        if (aiSection.containsKey("seed")) {
+            Object seed = aiSection.get("seed");
+            if (seed == null || String.valueOf(seed).trim().isEmpty()) {
+                aiSection.put("seed", null);
+            } else {
+                int parsed = asInt(seed, Integer.MIN_VALUE);
+                if (parsed == Integer.MIN_VALUE) {
+                    aiSection.put("seed", null);
+                } else {
+                    aiSection.put("seed", parsed);
+                }
+            }
+        }
+        if (aiSection.containsKey("extraBody")) {
+            Object extra = aiSection.get("extraBody");
+            String text = extra == null ? "" : String.valueOf(extra).trim();
+            if (!text.isEmpty()) {
+                try {
+                    if (!MAPPER.readTree(text).isObject()) {
+                        text = "";
+                    }
+                } catch (Exception e) {
+                    logger.warn("[SystemConfig] Invalid ai.extraBody JSON ignored: {}", e.getMessage());
+                    text = "";
+                }
+            }
+            aiSection.put("extraBody", text);
+        }
+    }
+
+    private double asDouble(Object value, double fallback) {
+        if (value instanceof Number) {
+            return ((Number) value).doubleValue();
+        }
+        try {
+            return Double.parseDouble(String.valueOf(value));
+        } catch (Exception e) {
+            return fallback;
+        }
+    }
+
+    private int asInt(Object value, int fallback) {
+        if (value instanceof Number) {
+            return ((Number) value).intValue();
+        }
+        try {
+            return (int) Math.round(Double.parseDouble(String.valueOf(value)));
+        } catch (Exception e) {
+            return fallback;
+        }
+    }
+
+    private double clamp(double value, double min, double max) {
+        return Math.max(min, Math.min(max, value));
     }
 
     public synchronized Map<String, Object> getConfig() {
@@ -337,8 +527,10 @@ public class SystemConfigService {
         stripSecret(section, merged);
         if ("ai".equals(section)) {
             normalizeAutonomy(merged);
+            normalizeLlmParams(merged);
         }
         config.put(section, merged);
+        syncFixEnabledFromStage();
         saveToFile();
         logger.info("[SystemConfig] Updated section '{}': {}", section, merged.keySet());
     }
@@ -359,12 +551,14 @@ public class SystemConfigService {
                 stripSecret(section, merged);
                 if ("ai".equals(section)) {
                     normalizeAutonomy(merged);
+                    normalizeLlmParams(merged);
                 }
                 config.put(section, merged);
             } else {
                 config.put(section, deepCopyValue(value));
             }
         }
+        syncFixEnabledFromStage();
         saveToFile();
         logger.info("[SystemConfig] Updated all config: {}", config.keySet());
     }

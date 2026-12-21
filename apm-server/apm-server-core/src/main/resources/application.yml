@@ -56,6 +56,15 @@ apm:
       timeoutMs: 60000
       maxTokens: 2048
       temperature: 0.3
+      # 通用大模型采样/惩罚/随机种子参数；默认值不发送或使用服务端默认
+      topP: 1.0
+      topK: 0
+      frequencyPenalty: 0.0
+      presencePenalty: 0.0
+      stop: ""
+      seed: null
+      # 额外请求体参数（JSON 对象），如 {"thinking":{"type":"disabled"}}
+      extraBody: ""
     cache:
       enabled: true
       maxEntries: 200

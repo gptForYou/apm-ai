@@ -51,13 +51,29 @@ public class SystemConfigEnvironmentPostProcessor implements EnvironmentPostProc
             Map<String, Object> props = new LinkedHashMap<>();
 
             JsonNode ai = root.path("ai");
-            putScalar(props, "apm.ai.enabled", ai.get("enabled"));
+            JsonNode autonomy = ai.path("autonomy");
+            String stage = autonomy.path("stage").asText("");
+            boolean hasStage = !stage.isEmpty();
+            boolean aiStageEnabled = !"off".equals(stage);
+            boolean fixStageEnabled = "confirm-fix".equals(stage) || "auto-fix".equals(stage) || "autonomous".equals(stage);
+            if (hasStage) {
+                props.put("apm.ai.enabled", String.valueOf(aiStageEnabled));
+            } else {
+                putScalar(props, "apm.ai.enabled", ai.get("enabled"));
+            }
             putScalar(props, "apm.ai.llm.endpoint", ai.get("endpoint"));
             // apiKey 不读取 JSON：来自加密密钥文件或环境变量 / application.yml
             putScalar(props, "apm.ai.llm.model", ai.get("model"));
             putScalar(props, "apm.ai.llm.timeoutMs", ai.get("timeoutMs"));
             putScalar(props, "apm.ai.llm.maxTokens", ai.get("maxTokens"));
             putScalar(props, "apm.ai.llm.temperature", ai.get("temperature"));
+            putScalar(props, "apm.ai.llm.topP", ai.get("topP"));
+            putScalar(props, "apm.ai.llm.topK", ai.get("topK"));
+            putScalar(props, "apm.ai.llm.frequencyPenalty", ai.get("frequencyPenalty"));
+            putScalar(props, "apm.ai.llm.presencePenalty", ai.get("presencePenalty"));
+            putScalar(props, "apm.ai.llm.stop", ai.get("stop"));
+            putScalar(props, "apm.ai.llm.seed", ai.get("seed"));
+            putScalar(props, "apm.ai.llm.extraBody", ai.get("extraBody"));
             JsonNode cache = ai.path("cache");
             putScalar(props, "apm.ai.cache.enabled", cache.get("enabled"));
             putScalar(props, "apm.ai.cache.maxEntries", cache.get("maxEntries"));
@@ -67,12 +83,15 @@ public class SystemConfigEnvironmentPostProcessor implements EnvironmentPostProc
             putScalar(props, "apm.ai.analysis.windowMs", analysis.get("windowMs"));
             putScalar(props, "apm.ai.analysis.minErrorCount", analysis.get("minErrorCount"));
             JsonNode agent = analysis.path("agent");
-            putScalar(props, "apm.ai.analysis.agent.enabled", agent.get("enabled"));
+            if (hasStage) {
+                props.put("apm.ai.analysis.agent.enabled", String.valueOf(aiStageEnabled));
+            } else {
+                putScalar(props, "apm.ai.analysis.agent.enabled", agent.get("enabled"));
+            }
             putScalar(props, "apm.ai.analysis.agent.maxSteps", agent.get("maxSteps"));
             putScalar(props, "apm.ai.analysis.agent.maxToolCallsPerStep", agent.get("maxToolCallsPerStep"));
             putScalar(props, "apm.ai.analysis.agent.maxToolResultChars", agent.get("maxToolResultChars"));
             putScalar(props, "apm.ai.analysis.agent.maxDurationMs", agent.get("maxDurationMs"));
-            JsonNode autonomy = ai.path("autonomy");
             putScalar(props, "apm.ai.autonomy.stage", autonomy.get("stage"));
 
             JsonNode ttl = root.path("ttl");
@@ -92,7 +111,11 @@ public class SystemConfigEnvironmentPostProcessor implements EnvironmentPostProc
             putScalar(props, "apm.diagnose.max-results", arthas.get("maxResults"));
 
             JsonNode fix = root.path("fix");
-            putScalar(props, "apm.fix.enabled", fix.get("enabled"));
+            if (hasStage) {
+                props.put("apm.fix.enabled", String.valueOf(fixStageEnabled));
+            } else {
+                putScalar(props, "apm.fix.enabled", fix.get("enabled"));
+            }
             putScalar(props, "apm.fix.git.repo-url", fix.get("repoUrl"));
             // token 不读取 JSON：来自加密密钥文件或环境变量 / application.yml
             putScalar(props, "apm.fix.git.default-branch", fix.get("defaultBranch"));

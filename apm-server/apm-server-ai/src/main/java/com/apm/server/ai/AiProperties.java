@@ -35,6 +35,20 @@ public class AiProperties {
         private int timeoutMs = 60000;
         private int maxTokens = 2048;
         private double temperature = 0.3;
+        /** Nucleus sampling: 0~1, 默认 1.0；仅非默认值时发送 */
+        private double topP = 1.0;
+        /** Top-K 采样：0 表示不发送（并非所有厂商支持） */
+        private int topK = 0;
+        /** 频率惩罚：-2~2，0 表示不发送 */
+        private double frequencyPenalty = 0.0;
+        /** 存在惩罚：-2~2，0 表示不发送 */
+        private double presencePenalty = 0.0;
+        /** 停止词，多个用换行或逗号分隔 */
+        private String stop = "";
+        /** 随机种子，null 表示不发送 */
+        private Integer seed;
+        /** 自定义请求参数 JSON（对象），合并到请求体，不覆盖核心字段 */
+        private String extraBody = "";
 
         public String getEndpoint() { return endpoint; }
         public void setEndpoint(String endpoint) { this.endpoint = endpoint; }
@@ -48,6 +62,20 @@ public class AiProperties {
         public void setMaxTokens(int maxTokens) { this.maxTokens = maxTokens; }
         public double getTemperature() { return temperature; }
         public void setTemperature(double temperature) { this.temperature = temperature; }
+        public double getTopP() { return topP; }
+        public void setTopP(double topP) { this.topP = topP; }
+        public int getTopK() { return topK; }
+        public void setTopK(int topK) { this.topK = topK; }
+        public double getFrequencyPenalty() { return frequencyPenalty; }
+        public void setFrequencyPenalty(double frequencyPenalty) { this.frequencyPenalty = frequencyPenalty; }
+        public double getPresencePenalty() { return presencePenalty; }
+        public void setPresencePenalty(double presencePenalty) { this.presencePenalty = presencePenalty; }
+        public String getStop() { return stop; }
+        public void setStop(String stop) { this.stop = stop; }
+        public Integer getSeed() { return seed; }
+        public void setSeed(Integer seed) { this.seed = seed; }
+        public String getExtraBody() { return extraBody; }
+        public void setExtraBody(String extraBody) { this.extraBody = extraBody; }
     }
 
     public static class Cache {
