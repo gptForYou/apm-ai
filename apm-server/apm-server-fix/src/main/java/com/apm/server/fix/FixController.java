@@ -6,6 +6,7 @@ import com.apm.server.fix.CodeAgentService.TraceContext;
 import com.apm.server.storage.spi.TraceStorage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.web.bind.annotation.*;
 
@@ -30,6 +31,10 @@ public class FixController {
     private final GitService gitService;
     private final TraceStorage traceStorage;
     private final FixProperties props;
+
+    /** 当前 AI 自动化阶段：off / readonly / confirm-fix / auto-fix / autonomous */
+    @Value("${apm.ai.autonomy.stage:readonly}")
+    private String autonomyStage;
 
     /** 提案存储 */
     private final ConcurrentHashMap<String, FixProposal> proposals = new ConcurrentHashMap<>();
@@ -124,9 +129,21 @@ public class FixController {
             proposal.setProposalId(proposalId);
             proposals.put(proposalId, proposal);
 
+            // 阶段 3/4（自动修复 / 完全自主）：生成方案后直接进入执行流水线，无需人工确认
+            boolean autoApply = isAutoApplyStage();
+            if (autoApply) {
+                proposal.setStatus("CONFIRMED");
+                pipeline.executeAsync(proposalId, proposal, repoUrl, branch);
+                log.info("[Fix] Auto-applied proposal {} under autonomy stage '{}'", proposalId, autonomyStage);
+            }
+
             resp.put("success", true);
             resp.put("proposalId", proposalId);
             resp.put("proposal", proposal);
+            resp.put("autoApplied", autoApply);
+            if (autoApply) {
+                resp.put("message", "修复方案已生成并自动提交执行");
+            }
             return resp;
 
         } catch (Exception e) {
@@ -265,6 +282,11 @@ public class FixController {
 
     private boolean isRunning(String status) {
         return "EXECUTING".equals(status) || "COMPILING".equals(status) || "PUSHING".equals(status);
+    }
+
+    private boolean isAutoApplyStage() {
+        String stage = autonomyStage == null ? "" : autonomyStage.trim();
+        return "auto-fix".equals(stage) || "autonomous".equals(stage);
     }
 
     @SuppressWarnings("unchecked")

@@ -143,136 +143,10 @@
           </a-form>
         </a-card>
 
-        <a-card title="自动化阶段与权限" :bordered="true" style="margin-bottom: 16px">
-          <template #title>
-            <span><i class="fas fa-layer-group" style="margin-right: 8px; color: #7c4dff"></i>自动化阶段与权限</span>
-          </template>
-          <div style="margin-bottom: 12px">
-            <a-tag color="purple">{{ currentStageLabel }}</a-tag>
-          </div>
-          <a-alert type="info" show-icon style="margin-bottom: 16px">
-            <template #message>阶段开关只授予对应权限</template>
-            <template #description>
-              开启“只读分析”不会获得写文件或 Shell 权限；开启“人工确认修复”仍需人工确认后才会应用补丁。
-              自动修复与完全自主当前未开放。
-            </template>
-          </a-alert>
-          <a-row :gutter="16">
-            <a-col :span="6">
-              <a-card size="small" :bordered="true" style="height: 100%">
-                <div style="display: flex; justify-content: space-between; align-items: center">
-                  <strong>1. 只读分析 Agent</strong>
-                  <a-switch v-model:checked="config.ai.analysis.agent.enabled" />
-                </div>
-                <div class="field-hint">日志 / Trace / 指标 / 拓扑只读查询；禁止写文件、Shell、Git。</div>
-              </a-card>
-            </a-col>
-            <a-col :span="6">
-              <a-card size="small" :bordered="true" style="height: 100%">
-                <div style="display: flex; justify-content: space-between; align-items: center">
-                  <strong>2. 人工确认修复</strong>
-                  <a-switch v-model:checked="config.fix.enabled" />
-                </div>
-                <div class="field-hint">生成补丁方案，人工确认后应用、编译、失败回滚、推送修复分支。</div>
-              </a-card>
-            </a-col>
-            <a-col :span="6">
-              <a-card size="small" :bordered="true" style="height: 100%">
-                <div style="display: flex; justify-content: space-between; align-items: center">
-                  <strong>3. 自动修复</strong>
-                  <a-tooltip title="需要沙箱、策略引擎、审批、审计与回滚机制，当前版本未开放">
-                    <a-switch :checked="false" disabled />
-                  </a-tooltip>
-                </div>
-                <div class="field-hint">未开放；不允许 Agent 在无人确认时直接改代码或推送。</div>
-              </a-card>
-            </a-col>
-            <a-col :span="6">
-              <a-card size="small" :bordered="true" style="height: 100%">
-                <div style="display: flex; justify-content: space-between; align-items: center">
-                  <strong>4. 完全自主</strong>
-                  <a-tooltip title="完全自主需要独立沙箱、最小权限、预算、审批与完整审计，当前版本未开放">
-                    <a-switch :checked="false" disabled />
-                  </a-tooltip>
-                </div>
-                <div class="field-hint">未开放；不允许任意 Shell、任意文件修改和无人审批部署。</div>
-              </a-card>
-            </a-col>
-          </a-row>
-          <a-descriptions :column="2" bordered size="small" style="margin-top: 16px">
-            <a-descriptions-item label="只读分析权限">
-              <a-tag color="green">允许</a-tag> 读取日志、Trace、指标、拓扑、服务列表
-            </a-descriptions-item>
-            <a-descriptions-item label="写操作权限">
-              <a-tag color="red">禁止</a-tag> 写文件、执行 Shell、Git 操作、Push
-            </a-descriptions-item>
-            <a-descriptions-item label="人工确认修复权限">
-              <a-tag color="blue">受控</a-tag> 生成补丁、人工确认后应用、编译、失败回滚、推送修复分支
-            </a-descriptions-item>
-            <a-descriptions-item label="自动修复 / 完全自主">
-              <a-tag color="default">未开放</a-tag> 需要沙箱、策略、审批、审计与回滚机制
-            </a-descriptions-item>
-          </a-descriptions>
-        </a-card>
-
-        <a-card title="缓存配置" :bordered="true" style="margin-bottom: 16px">
-          <template #title>
-            <span><i class="fas fa-database" style="margin-right: 8px; color: #ffb74d"></i>缓存配置</span>
-          </template>
-          <a-form layout="vertical" :model="config.ai.cache">
-            <a-row :gutter="24">
-              <a-col :span="8">
-                <a-form-item label="启用缓存">
-                  <a-switch v-model:checked="config.ai.cache.enabled" />
-                </a-form-item>
-              </a-col>
-              <a-col :span="8">
-                <a-form-item label="最大缓存条目">
-                  <a-input-number v-model:value="config.ai.cache.maxEntries" :min="10" :max="1000" :step="10" style="width: 100%" />
-                </a-form-item>
-              </a-col>
-              <a-col :span="8">
-                <a-form-item label="缓存过期时间 (分钟)">
-                  <a-input-number v-model:value="config.ai.cache.ttlMinutes" :min="1" :max="1440" :step="5" style="width: 100%" />
-                </a-form-item>
-              </a-col>
-            </a-row>
-          </a-form>
-        </a-card>
-
-        <a-card title="分析参数" :bordered="true">
-          <template #title>
-            <span><i class="fas fa-sliders-h" style="margin-right: 8px; color: #81c784"></i>分析参数</span>
-          </template>
-          <a-form layout="vertical" :model="config.ai.analysis">
-            <a-row :gutter="24">
-              <a-col :span="8">
-                <a-form-item label="单次最大日志条数">
-                  <a-input-number v-model:value="config.ai.analysis.maxLogsPerRequest" :min="10" :max="200" :step="10" style="width: 100%" />
-                </a-form-item>
-              </a-col>
-              <a-col :span="8">
-                <a-form-item label="分析时间窗口 (ms)">
-                  <a-select v-model:value="config.ai.analysis.windowMs" style="width: 100%">
-                    <a-select-option :value="1800000">30 分钟</a-select-option>
-                    <a-select-option :value="3600000">1 小时</a-select-option>
-                    <a-select-option :value="7200000">2 小时</a-select-option>
-                    <a-select-option :value="21600000">6 小时</a-select-option>
-                    <a-select-option :value="43200000">12 小时</a-select-option>
-                    <a-select-option :value="86400000">24 小时</a-select-option>
-                  </a-select>
-                </a-form-item>
-              </a-col>
-              <a-col :span="8">
-                <a-form-item label="最小错误条数阈值">
-                  <a-input-number v-model:value="config.ai.analysis.minErrorCount" :min="1" :max="50" style="width: 100%" />
-                </a-form-item>
-              </a-col>
-            </a-row>
-          </a-form>
-        </a-card>
-
-        <a-divider orientation="left" style="color: #8b949e">AI 修复（人工确认）</a-divider>
+<a-divider orientation="left" style="color: #8b949e">
+          <span>AI 修复配置</span>
+          <a-tag color="purple" style="margin-left: 8px">{{ currentStageName }}</a-tag>
+        </a-divider>
 
         <a-card title="代码仓库配置" :bordered="true" style="margin-bottom: 16px">
           <template #title>
@@ -285,11 +159,12 @@
               支持 HTTPS 协议的 Git 仓库（GitHub / Gitee / GitLab 等）。
             </template>
           </a-alert>
-          <a-alert type="info" show-icon style="margin-bottom: 16px">
-            <template #message>人工确认修复开关</template>
-            <template #description>
-              请在本页“自动化阶段与权限”中开启“人工确认修复”。开启后仍需人工确认才会应用补丁。
+          <a-alert :type="fixStageAlert.type" show-icon style="margin-bottom: 16px">
+            <template #message>
+              <span>{{ fixStageAlert.title }}</span>
+              <a-button type="link" size="small" style="padding: 0 0 0 8px" @click="scrollToStage">调整阶段</a-button>
             </template>
+            <template #description>{{ fixStageAlert.description }}</template>
           </a-alert>
           <a-form layout="vertical" :model="config.fix">
             <a-row :gutter="24">
@@ -378,7 +253,124 @@
             </a-row>
           </a-form>
         </a-card>
-      </a-tab-pane>
+
+        <a-card id="autonomy-stage-card" title="自动化阶段与权限" :bordered="true" style="margin-bottom: 16px">
+          <template #title>
+            <span><i class="fas fa-layer-group" style="margin-right: 8px; color: #7c4dff"></i>自动化阶段与权限</span>
+          </template>
+          <a-radio-group v-model:value="autonomyStage" style="width: 100%">
+            <div class="stage-head">
+              <a-tag color="purple">{{ currentStageLabel }}</a-tag>
+              <a-radio value="off" class="stage-off-radio">关闭 AI 自动化</a-radio>
+              <span class="field-hint">一次只能选择一个阶段，阶段决定授予的权限</span>
+            </div>
+            <a-alert type="info" show-icon style="margin-bottom: 16px">
+              <template #message>单选阶段，只授予对应权限</template>
+              <template #description>
+                选择“只读分析”不会获得写文件或 Shell 权限；选择“人工确认修复”仍需人工确认后才会应用补丁；
+                “自动修复”与“完全自主”会在生成方案后自动应用补丁并推送修复分支，无需人工确认。
+              </template>
+            </a-alert>
+            <a-alert v-if="isAutoApplyStage" type="warning" show-icon style="margin-bottom: 16px">
+              <template #message>当前为自动执行阶段</template>
+              <template #description>
+                生成修复方案后将自动应用补丁、编译、失败回滚并推送修复分支，不再等待人工确认。请确保仓库 Token 与目标分支受控。
+              </template>
+            </a-alert>
+            <div class="stage-grid">
+              <a-radio
+                v-for="stage in autonomyStages"
+                :key="stage.key"
+                :value="stage.key"
+                class="stage-radio"
+              >
+                <div class="stage-card" :class="{ selected: autonomyStage === stage.key }">
+                  <div class="stage-title">
+                    <strong>{{ stage.title }}</strong>
+                    <a-tag v-if="autonomyStage === stage.key" color="purple">当前</a-tag>
+                  </div>
+                  <div class="field-hint">{{ stage.description }}</div>
+                </div>
+              </a-radio>
+            </div>
+          </a-radio-group>
+          <a-descriptions :column="2" bordered size="small" style="margin-top: 16px">
+            <a-descriptions-item label="只读分析权限">
+              <a-tag color="green">允许</a-tag> 读取日志、Trace、指标、拓扑、服务列表
+            </a-descriptions-item>
+            <a-descriptions-item label="写操作权限">
+              <a-tag color="red">禁止</a-tag> 写文件、执行 Shell、Git 操作、Push
+            </a-descriptions-item>
+            <a-descriptions-item label="人工确认修复权限">
+              <a-tag color="blue">受控</a-tag> 生成补丁、人工确认后应用、编译、失败回滚、推送修复分支
+            </a-descriptions-item>
+            <a-descriptions-item label="自动修复权限">
+              <a-tag color="orange">自动</a-tag> 生成方案后无需人工确认，自动应用补丁、编译、失败回滚、推送修复分支
+            </a-descriptions-item>
+            <a-descriptions-item label="完全自主权限">
+              <a-tag color="volcano">自动</a-tag> 沿用自动修复流水线；Shell / 任意文件修改等扩展操作需独立沙箱（预留）
+            </a-descriptions-item>
+          </a-descriptions>
+        </a-card>
+
+        <a-card title="缓存配置" :bordered="true" style="margin-bottom: 16px">
+          <template #title>
+            <span><i class="fas fa-database" style="margin-right: 8px; color: #ffb74d"></i>缓存配置</span>
+          </template>
+          <a-form layout="vertical" :model="config.ai.cache">
+            <a-row :gutter="24">
+              <a-col :span="8">
+                <a-form-item label="启用缓存">
+                  <a-switch v-model:checked="config.ai.cache.enabled" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="8">
+                <a-form-item label="最大缓存条目">
+                  <a-input-number v-model:value="config.ai.cache.maxEntries" :min="10" :max="1000" :step="10" style="width: 100%" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="8">
+                <a-form-item label="缓存过期时间 (分钟)">
+                  <a-input-number v-model:value="config.ai.cache.ttlMinutes" :min="1" :max="1440" :step="5" style="width: 100%" />
+                </a-form-item>
+              </a-col>
+            </a-row>
+          </a-form>
+        </a-card>
+
+        <a-card title="分析参数" :bordered="true">
+          <template #title>
+            <span><i class="fas fa-sliders-h" style="margin-right: 8px; color: #81c784"></i>分析参数</span>
+          </template>
+          <a-form layout="vertical" :model="config.ai.analysis">
+            <a-row :gutter="24">
+              <a-col :span="8">
+                <a-form-item label="单次最大日志条数">
+                  <a-input-number v-model:value="config.ai.analysis.maxLogsPerRequest" :min="10" :max="200" :step="10" style="width: 100%" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="8">
+                <a-form-item label="分析时间窗口 (ms)">
+                  <a-select v-model:value="config.ai.analysis.windowMs" style="width: 100%">
+                    <a-select-option :value="1800000">30 分钟</a-select-option>
+                    <a-select-option :value="3600000">1 小时</a-select-option>
+                    <a-select-option :value="7200000">2 小时</a-select-option>
+                    <a-select-option :value="21600000">6 小时</a-select-option>
+                    <a-select-option :value="43200000">12 小时</a-select-option>
+                    <a-select-option :value="86400000">24 小时</a-select-option>
+                  </a-select>
+                </a-form-item>
+              </a-col>
+              <a-col :span="8">
+                <a-form-item label="最小错误条数阈值">
+                  <a-input-number v-model:value="config.ai.analysis.minErrorCount" :min="1" :max="50" style="width: 100%" />
+                </a-form-item>
+              </a-col>
+            </a-row>
+          </a-form>
+        </a-card>
+
+        </a-tab-pane>
 
       <!-- ==================== 定时任务配置 ==================== -->
       <a-tab-pane key="ttl" tab="定时任务">
@@ -430,8 +422,6 @@
           </a-descriptions>
         </a-card>
       </a-tab-pane>
-
-
 
       <!-- ==================== Arthas 诊断配置 ==================== -->
       <a-tab-pane key="arthas" tab="Arthas 诊断">
@@ -886,11 +876,83 @@ const isFreeModel = computed(() => {
   return model.includes('free') || model.includes('conatus')
 })
 
-const currentStageLabel = computed(() => {
-  if (config.fix.enabled) return '当前：人工确认修复'
-  if (config.ai.analysis.agent.enabled) return '当前：只读分析'
-  return '当前：AI 自动化关闭'
+const autonomyStages = [
+  { key: 'readonly', title: '1. 只读分析 Agent', description: '日志 / Trace / 指标 / 拓扑只读查询；禁止写文件、Shell、Git。' },
+  { key: 'confirm-fix', title: '2. 人工确认修复', description: '生成补丁方案，人工确认后应用、编译、失败回滚、推送修复分支。' },
+  { key: 'auto-fix', title: '3. 自动修复', description: '生成方案后无需人工确认，自动应用补丁、编译、失败回滚并推送修复分支。' },
+  { key: 'autonomous', title: '4. 完全自主', description: '沿用自动修复流水线自动执行；Shell / 任意文件修改等扩展操作需独立沙箱（预留）。' }
+]
+
+const autonomyStage = computed({
+  get() {
+    const stage = config.ai.autonomy && config.ai.autonomy.stage
+    if (stage) return stage
+    if (config.fix.enabled) return 'confirm-fix'
+    if (config.ai.analysis.agent.enabled) return 'readonly'
+    return 'off'
+  },
+  set(value) {
+    if (!config.ai.autonomy) config.ai.autonomy = { stage: 'readonly' }
+    config.ai.autonomy.stage = value
+    const readOnlyOrAbove = value === 'readonly' || value === 'confirm-fix' || value === 'auto-fix' || value === 'autonomous'
+    config.ai.analysis.agent.enabled = readOnlyOrAbove
+    config.fix.enabled = value === 'confirm-fix' || value === 'auto-fix' || value === 'autonomous'
+  }
 })
+
+const isAutoApplyStage = computed(() => autonomyStage.value === 'auto-fix' || autonomyStage.value === 'autonomous')
+
+const currentStageLabel = computed(() => {
+  const labels = {
+    off: '当前：AI 自动化关闭',
+    readonly: '当前：只读分析',
+    'confirm-fix': '当前：人工确认修复',
+    'auto-fix': '当前：自动修复',
+    autonomous: '当前：完全自主'
+  }
+  return labels[autonomyStage.value] || '当前：AI 自动化关闭'
+})
+
+const currentStageName = computed(() => currentStageLabel.value.replace('当前：', ''))
+
+const fixStageAlert = computed(() => {
+  switch (autonomyStage.value) {
+    case 'readonly':
+      return {
+        type: 'warning',
+        title: '当前阶段为“只读分析”，修复配置暂不生效',
+        description: '代码仓库、编译与修复参数会保存；需在“自动化阶段与权限”中选择阶段 2/3/4 后，AI 修复才会启用。'
+      }
+    case 'confirm-fix':
+      return {
+        type: 'info',
+        title: '已关联阶段 2：人工确认修复',
+        description: '生成修复方案后需人工确认，确认后才应用补丁、编译、失败回滚并推送修复分支。'
+      }
+    case 'auto-fix':
+      return {
+        type: 'warning',
+        title: '已关联阶段 3：自动修复',
+        description: '生成修复方案后自动应用补丁、编译、失败回滚并推送修复分支，无需人工确认。'
+      }
+    case 'autonomous':
+      return {
+        type: 'warning',
+        title: '已关联阶段 4：完全自主',
+        description: '沿用自动修复流水线自动应用并推送；Shell / 任意文件修改等扩展操作需独立沙箱。'
+      }
+    default:
+      return {
+        type: 'warning',
+        title: '当前阶段为“AI 自动化关闭”，修复配置暂不生效',
+        description: '需在“自动化阶段与权限”中选择阶段 2/3/4 后，AI 修复才会启用。'
+      }
+  }
+})
+
+function scrollToStage() {
+  document.getElementById('autonomy-stage-card')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+}
 
 function filterModelOption(input, option) {
   const text = String(input || '').toLowerCase()
@@ -987,7 +1049,8 @@ const config = reactive({
       windowMs: 3600000,
       minErrorCount: 3,
       agent: { enabled: true, maxSteps: 4, maxToolCallsPerStep: 3, maxToolResultChars: 4000, maxDurationMs: 120000 }
-    }
+    },
+    autonomy: { stage: 'readonly' }
   },
   ttl: {
     enabled: true,
@@ -1044,10 +1107,12 @@ async function loadConfig() {
       const defaultCache = config.ai.cache
       const defaultAnalysis = config.ai.analysis
       const defaultAgent = config.ai.analysis.agent
+      const defaultAutonomy = config.ai.autonomy
       Object.assign(config.ai, data.ai)
       config.ai.cache = { ...defaultCache, ...(data.ai.cache || {}) }
       config.ai.analysis = { ...defaultAnalysis, ...(data.ai.analysis || {}) }
       config.ai.analysis.agent = { ...defaultAgent, ...((data.ai.analysis || {}).agent || {}) }
+      config.ai.autonomy = { ...defaultAutonomy, ...(data.ai.autonomy || {}) }
       config.ai.baseUrl = toBaseUrl(data.ai.endpoint || config.ai.endpoint)
       provider.value = detectProvider(config.ai.baseUrl)
     }
@@ -1111,6 +1176,81 @@ onMounted(() => {
 .mono {
   font-family: 'SF Mono', 'Consolas', monospace;
   font-size: 12px;
+}
+
+.stage-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+.stage-off-radio {
+  margin: 0;
+}
+
+.stage-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.stage-radio {
+  margin: 0;
+}
+
+.stage-card {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid #30363d;
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: #0d1117;
+  min-height: 84px;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.stage-card.selected {
+  border-color: #7c4dff;
+  box-shadow: 0 0 0 1px rgba(124, 77, 255, 0.35);
+}
+
+.stage-card.disabled {
+  opacity: 0.55;
+}
+
+.stage-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+:deep(.stage-radio) {
+  display: flex;
+  align-items: flex-start;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  height: auto;
+  white-space: normal;
+}
+
+:deep(.stage-radio > .ant-radio) {
+  margin-top: 4px;
+  flex-shrink: 0;
+}
+
+:deep(.stage-radio > span:last-child) {
+  flex: 1;
+  min-width: 0;
+  padding: 0 0 0 8px;
+}
+
+:deep(.stage-radio:not(.ant-radio-wrapper-disabled) .stage-card) {
+  cursor: pointer;
 }
 
 :deep(.ant-card) {

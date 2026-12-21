@@ -80,6 +80,8 @@ public class SystemConfigService {
     private int aiAgentMaxToolResultChars;
     @Value("${apm.ai.analysis.agent.maxDurationMs:120000}")
     private long aiAgentMaxDurationMs;
+    @Value("${apm.ai.autonomy.stage:readonly}")
+    private String aiAutonomyStage;
 
     // --- TTL defaults ---
     @Value("${apm.ttl.enabled:true}")
@@ -146,6 +148,7 @@ public class SystemConfigService {
             added |= ensureSection("ttl", this::buildTtlSection);
             added |= ensureSection("arthas", this::buildArthasSection);
             added |= ensureSection("fix", this::buildFixSection);
+            added |= ensureAiAutonomy();
             if (changed || added) {
                 saveToFile();
             }
@@ -176,6 +179,9 @@ public class SystemConfigService {
         aiCache.put("maxEntries", aiCacheMaxEntries);
         aiCache.put("ttlMinutes", aiCacheTtlMinutes);
         ai.put("cache", aiCache);
+        Map<String, Object> aiAutonomy = new LinkedHashMap<>();
+        aiAutonomy.put("stage", normalizeStage(aiAutonomyStage));
+        ai.put("autonomy", aiAutonomy);
         Map<String, Object> aiAnalysis = new LinkedHashMap<>();
         aiAnalysis.put("maxLogsPerRequest", aiMaxLogsPerRequest);
         aiAnalysis.put("windowMs", aiAnalysisWindowMs);
@@ -238,6 +244,56 @@ public class SystemConfigService {
         return false;
     }
 
+    /**
+     * 兼容旧配置文件：补齐 ai.autonomy 阶段字段。
+     */
+    @SuppressWarnings("unchecked")
+    private boolean ensureAiAutonomy() {
+        Object aiObj = config.get("ai");
+        if (!(aiObj instanceof Map)) {
+            return false;
+        }
+        Map<String, Object> ai = (Map<String, Object>) aiObj;
+        if (ai.get("autonomy") instanceof Map) {
+            return false;
+        }
+        Map<String, Object> autonomy = new LinkedHashMap<>();
+        autonomy.put("stage", normalizeStage(aiAutonomyStage));
+        ai.put("autonomy", autonomy);
+        logger.info("[SystemConfig] Added missing section 'ai.autonomy'");
+        return true;
+    }
+
+    private String normalizeStage(String stage) {
+        if (stage == null) {
+            return "readonly";
+        }
+        String value = stage.trim();
+        switch (value) {
+            case "off":
+            case "readonly":
+            case "confirm-fix":
+            case "auto-fix":
+            case "autonomous":
+                return value;
+            default:
+                return "readonly";
+        }
+    }
+
+    /**
+     * 校验并归一化 AI 自动化阶段，避免非法值写入配置。
+     */
+    @SuppressWarnings("unchecked")
+    private void normalizeAutonomy(Map<String, Object> aiSection) {
+        Object autonomyObj = aiSection.get("autonomy");
+        if (!(autonomyObj instanceof Map)) {
+            return;
+        }
+        Map<String, Object> autonomy = (Map<String, Object>) autonomyObj;
+        autonomy.put("stage", normalizeStage(autonomy.get("stage") == null ? null : String.valueOf(autonomy.get("stage"))));
+    }
+
     public synchronized Map<String, Object> getConfig() {
         Map<String, Object> copy = copyMap(config);
         maskSectionSecrets("ai", copy);
@@ -279,6 +335,9 @@ public class SystemConfigService {
         Map<String, Object> existing = getSectionMap(config, section);
         Map<String, Object> merged = mergeMaps(existing, input);
         stripSecret(section, merged);
+        if ("ai".equals(section)) {
+            normalizeAutonomy(merged);
+        }
         config.put(section, merged);
         saveToFile();
         logger.info("[SystemConfig] Updated section '{}': {}", section, merged.keySet());
@@ -298,6 +357,9 @@ public class SystemConfigService {
                 Map<String, Object> existing = getSectionMap(config, section);
                 Map<String, Object> merged = mergeMaps(existing, input);
                 stripSecret(section, merged);
+                if ("ai".equals(section)) {
+                    normalizeAutonomy(merged);
+                }
                 config.put(section, merged);
             } else {
                 config.put(section, deepCopyValue(value));

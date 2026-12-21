@@ -6,8 +6,12 @@
     <!-- 错误提示 -->
     <a-alert v-else-if="error" type="error" show-icon :message="error" style="margin-bottom: 16px" />
 
-    <!-- 修复方案 -->
+      <!-- 修复方案 -->
     <template v-else-if="proposal">
+      <a-alert v-if="autoApplied" type="warning" show-icon style="margin-bottom: 16px">
+        <template #message>当前自动化阶段为自动修复/完全自主</template>
+        <template #description>修复方案已自动提交执行，无需人工确认，执行结果见下方。</template>
+      </a-alert>
       <!-- 修复摘要 -->
       <a-alert type="info" show-icon style="margin-bottom: 16px">
         <template #message>
@@ -94,7 +98,7 @@
       <a-space>
         <a-button @click="handleCancel">{{ result ? '关闭' : '取消' }}</a-button>
         <a-button
-          v-if="!result"
+          v-if="!result && !autoApplied"
           type="primary"
           @click="handleConfirm"
           :loading="executing"
@@ -125,6 +129,7 @@ const error = ref(null)
 const proposal = ref(null)
 const result = ref(null)
 const executing = ref(false)
+const autoApplied = ref(false)
 const activeChanges = ref([])
 const editingIdx = ref(-1)
 
@@ -148,6 +153,7 @@ function reset() {
   proposal.value = null
   result.value = null
   executing.value = false
+  autoApplied.value = false
   activeChanges.value = []
   editingIdx.value = -1
 }
@@ -158,6 +164,7 @@ async function loadProposal() {
   error.value = null
   proposal.value = null
   result.value = null
+  autoApplied.value = false
 
   try {
     // 仓库地址与分支由服务端配置决定，前端不再传入
@@ -174,6 +181,12 @@ async function loadProposal() {
       // 默认展开第一个变更
       if (proposal.value.changes && proposal.value.changes.length) {
         activeChanges.value = ['0']
+      }
+      if (res.data.autoApplied) {
+        autoApplied.value = true
+        executing.value = true
+        message.info('当前阶段为自动修复，方案已自动提交执行')
+        pollStatus(proposal.value.proposalId)
       }
     } else {
       error.value = res.data.message || '生成修复方案失败'
