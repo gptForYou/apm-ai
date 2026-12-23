@@ -1,5 +1,7 @@
 package com.apm.server.fix.dto;
 
+import com.apm.server.ai.dto.TokenUsage;
+
 import java.util.List;
 
 /**
@@ -14,6 +16,8 @@ public class FixProposal {
     private List<CodeChange> changes;
     private String status; // PROPOSED, CONFIRMED, EXECUTING, SUCCESS, FAILED, CANCELLED
     private String errorMessage;
+    /** Token usage consumed by generating this proposal */
+    private TokenUsage tokenUsage = TokenUsage.zero();
 
     public String getProposalId() { return proposalId; }
     public void setProposalId(String proposalId) { this.proposalId = proposalId; }
@@ -29,6 +33,8 @@ public class FixProposal {
     public void setStatus(String status) { this.status = status; }
     public String getErrorMessage() { return errorMessage; }
     public void setErrorMessage(String errorMessage) { this.errorMessage = errorMessage; }
+    public TokenUsage getTokenUsage() { return tokenUsage; }
+    public void setTokenUsage(TokenUsage tokenUsage) { this.tokenUsage = tokenUsage; }
 
     /**
      * 单个文件的代码变更

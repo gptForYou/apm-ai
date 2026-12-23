@@ -1,5 +1,6 @@
 package com.apm.server.fix;
 
+import com.apm.server.ai.AiTokenUsageService;
 import com.apm.server.ai.LlmClient;
 import com.apm.server.fix.dto.FixProposal;
 import com.apm.server.fix.prompt.FixPromptTemplates;
@@ -27,6 +28,7 @@ public class CodeAgentService {
 
     private final LlmClient llmClient;
     private final FixProperties props;
+    private final AiTokenUsageService tokenUsageService;
     private final ObjectMapper mapper = new ObjectMapper();
 
     /** 匹配 Java 类的全限定名：com.xxx.xxx.ClassName */
@@ -35,9 +37,10 @@ public class CodeAgentService {
     /** 匹配方法名（operationName 格式：ClassName.methodName） */
     private static final Pattern OP_NAME_PATTERN = Pattern.compile("([A-Z][A-Za-z0-9_]*)\\.([a-z][a-zA-Z0-9_]*)");
 
-    public CodeAgentService(LlmClient llmClient, FixProperties props) {
+    public CodeAgentService(LlmClient llmClient, FixProperties props, AiTokenUsageService tokenUsageService) {
         this.llmClient = llmClient;
         this.props = props;
+        this.tokenUsageService = tokenUsageService;
     }
 
     /**
@@ -115,8 +118,13 @@ public class CodeAgentService {
 
         log.info("[CodeAgent] Calling LLM: codeFiles={}, promptLen={}", codeContexts.size(), userMessage.length());
 
-        String response = llmClient.chat(prompt, userMessage.toString());
-        return parseProposal(response, traceContext);
+        long startMs = System.currentTimeMillis();
+        LlmClient.ChatResult result = llmClient.chatWithUsage(prompt, userMessage.toString());
+        FixProposal proposal = parseProposal(result.getContent(), traceContext);
+        proposal.setTokenUsage(result.getUsage());
+        tokenUsageService.record("fix", result.getModel(), result.getUsage(), false,
+                System.currentTimeMillis() - startMs, traceContext.getTraceId());
+        return proposal;
     }
 
     /**

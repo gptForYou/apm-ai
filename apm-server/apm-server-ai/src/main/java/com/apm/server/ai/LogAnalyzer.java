@@ -4,6 +4,7 @@ import com.apm.common.model.LogDTO;
 import com.apm.server.ai.agent.AnalysisAgent;
 import com.apm.server.ai.dto.AiAnalysisRequest;
 import com.apm.server.ai.dto.AiAnalysisResponse;
+import com.apm.server.ai.dto.TokenUsage;
 import com.apm.server.ai.prompt.PromptTemplates;
 import com.apm.server.storage.spi.LogStorage;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -27,15 +28,18 @@ public class LogAnalyzer {
     private final AiProperties props;
     private final AiResultCache cache;
     private final AnalysisAgent analysisAgent;
+    private final AiTokenUsageService tokenUsageService;
     private final ObjectMapper mapper;
 
     public LogAnalyzer(LogStorage logStorage, LlmClient llmClient, AiProperties props,
-                       AiResultCache cache, AnalysisAgent analysisAgent) {
+                       AiResultCache cache, AnalysisAgent analysisAgent,
+                       AiTokenUsageService tokenUsageService) {
         this.logStorage = logStorage;
         this.llmClient = llmClient;
         this.props = props;
         this.cache = cache;
         this.analysisAgent = analysisAgent;
+        this.tokenUsageService = tokenUsageService;
         this.mapper = new ObjectMapper();
     }
 
@@ -43,6 +47,7 @@ public class LogAnalyzer {
      * Analyze error logs for a given time window.
      */
     public AiAnalysisResponse analyze(AiAnalysisRequest request) {
+        long startMs = System.currentTimeMillis();
         long now = System.currentTimeMillis();
         long windowMs = props.getAnalysis().getWindowMs();
         long start = now - windowMs;
@@ -77,6 +82,11 @@ public class LogAnalyzer {
             try {
                 AiAnalysisResponse resp = mapper.readValue(cached, AiAnalysisResponse.class);
                 resp.setCached(true);
+                resp.setTokenUsage(TokenUsage.zero());
+                String cachedModel = resp.getModel() != null ? resp.getModel() : props.getLlm().getModel();
+                resp.setModel(cachedModel);
+                tokenUsageService.record("analysis", cachedModel, TokenUsage.zero(), true,
+                        System.currentTimeMillis() - startMs, request.getService());
                 return resp;
             } catch (Exception e) {
                 log.warn("[AI] Ignoring incompatible cached analysis result: {}", e.getMessage());
@@ -97,6 +107,9 @@ public class LogAnalyzer {
             empty.setErrorClusters(Collections.emptyList());
             empty.setTotalErrors(0);
             empty.setModel(props.getLlm().getModel());
+            empty.setTokenUsage(TokenUsage.zero());
+            tokenUsageService.record("analysis", props.getLlm().getModel(), TokenUsage.zero(), false,
+                    System.currentTimeMillis() - startMs, request.getService());
             return empty;
         }
 
@@ -124,6 +137,11 @@ public class LogAnalyzer {
         response.setTotalErrors(errorLogs.size());
         response.setErrorClusters(clusters);
         response.setModel(props.getLlm().getModel());
+        if (response.getTokenUsage() == null) {
+            response.setTokenUsage(TokenUsage.zero());
+        }
+        tokenUsageService.record("analysis", props.getLlm().getModel(), response.getTokenUsage(), false,
+                System.currentTimeMillis() - startMs, request.getService());
 
         // 5. Cache the complete structured response (including agent steps/evidence)
         if (props.getCache().isEnabled()) {
@@ -149,8 +167,10 @@ public class LogAnalyzer {
                 (long) errorLogs.size(),
                 logsBlock);
 
-        String llmResponse = llmClient.chat(systemPrompt, userMessage);
+        LlmClient.ChatResult result = llmClient.chatWithUsage(systemPrompt, userMessage);
+        String llmResponse = result.getContent();
         AiAnalysisResponse response = parseResponse(llmResponse);
+        response.setTokenUsage(result.getUsage());
         response.setTotalErrors(errorLogs.size());
         response.setModel(props.getLlm().getModel());
         response.setErrorClusters(clusters);

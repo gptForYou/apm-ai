@@ -5,6 +5,7 @@ import com.apm.server.ai.AiProperties;
 import com.apm.server.ai.LlmClient;
 import com.apm.server.ai.dto.AiAnalysisRequest;
 import com.apm.server.ai.dto.AiAnalysisResponse;
+import com.apm.server.ai.dto.TokenUsage;
 import com.apm.server.ai.prompt.PromptTemplates;
 import com.apm.server.storage.spi.JvmMetricStorage;
 import com.apm.server.storage.spi.LogStorage;
@@ -88,6 +89,7 @@ public class AnalysisAgent {
         history.add(new LlmClient.ChatMessage("user", initialMessage));
 
         List<AiAnalysisResponse.AnalysisStep> steps = new ArrayList<>();
+        TokenUsage totalUsage = TokenUsage.zero();
         int toolCallCount = 0;
         int stepSeq = 0;
 
@@ -96,7 +98,9 @@ public class AnalysisAgent {
                 log.warn("[AnalysisAgent] time budget {}ms exceeded before round {}", maxDurationMs, round);
                 break;
             }
-            String raw = llmClient.chat(systemPrompt, history);
+            LlmClient.ChatResult chatResult = llmClient.chatWithUsage(systemPrompt, history);
+            totalUsage.add(chatResult.getUsage());
+            String raw = chatResult.getContent();
             history.add(new LlmClient.ChatMessage("assistant", raw));
 
             JsonNode node = parseJsonObject(raw);
@@ -120,7 +124,7 @@ public class AnalysisAgent {
             }
 
             if ("final".equals(action)) {
-                return buildFinalResponse(node, raw, clusters, initialLogs.size(), steps, toolCallCount);
+                return buildFinalResponse(node, raw, clusters, initialLogs.size(), steps, toolCallCount, totalUsage);
             }
 
             if (!"tool".equals(action)) {
@@ -217,14 +221,16 @@ public class AnalysisAgent {
             log.warn("[AnalysisAgent] time budget {}ms exceeded; returning degraded result", maxDurationMs);
             return fallbackResponse("Analysis agent time budget exceeded (" + maxDurationMs
                     + "ms). Partial tool observations collected: " + steps.size(), clusters,
-                    initialLogs.size(), steps, toolCallCount);
+                    initialLogs.size(), steps, toolCallCount, totalUsage);
         }
-        String finalRaw = llmClient.chat(finalSystemPrompt, history);
+        LlmClient.ChatResult finalChat = llmClient.chatWithUsage(finalSystemPrompt, history);
+        totalUsage.add(finalChat.getUsage());
+        String finalRaw = finalChat.getContent();
         JsonNode finalNode = parseJsonObject(finalRaw);
         if (finalNode != null) {
-            return buildFinalResponse(finalNode, finalRaw, clusters, initialLogs.size(), steps, toolCallCount);
+            return buildFinalResponse(finalNode, finalRaw, clusters, initialLogs.size(), steps, toolCallCount, totalUsage);
         }
-        return fallbackResponse(finalRaw, clusters, initialLogs.size(), steps, toolCallCount);
+        return fallbackResponse(finalRaw, clusters, initialLogs.size(), steps, toolCallCount, totalUsage);
     }
 
     private static boolean deadlineExceeded(long deadlineNanos) {
@@ -235,7 +241,8 @@ public class AnalysisAgent {
                                                   List<AiAnalysisResponse.ErrorCluster> clusters,
                                                   int totalErrors,
                                                   List<AiAnalysisResponse.AnalysisStep> steps,
-                                                  int toolCallCount) {
+                                                  int toolCallCount,
+                                                  TokenUsage tokenUsage) {
         AiAnalysisResponse resp = new AiAnalysisResponse();
         String rootCause = node.path("rootCause").asText("").trim();
         if (rootCause.isEmpty()) {
@@ -252,6 +259,7 @@ public class AnalysisAgent {
         resp.setSteps(steps);
         resp.setToolCallCount(toolCallCount);
         resp.setAgentUsed(true);
+        resp.setTokenUsage(tokenUsage == null ? TokenUsage.zero() : tokenUsage);
         return resp;
     }
 
@@ -259,7 +267,8 @@ public class AnalysisAgent {
                                                 List<AiAnalysisResponse.ErrorCluster> clusters,
                                                 int totalErrors,
                                                 List<AiAnalysisResponse.AnalysisStep> steps,
-                                                int toolCallCount) {
+                                                int toolCallCount,
+                                                TokenUsage tokenUsage) {
         AiAnalysisResponse resp = new AiAnalysisResponse();
         resp.setRootCause(raw == null ? "" : raw);
         resp.setSuggestions(Collections.singletonList("Please review the raw AI response for details."));
@@ -271,6 +280,7 @@ public class AnalysisAgent {
         resp.setSteps(steps);
         resp.setToolCallCount(toolCallCount);
         resp.setAgentUsed(true);
+        resp.setTokenUsage(tokenUsage == null ? TokenUsage.zero() : tokenUsage);
         return resp;
     }
 

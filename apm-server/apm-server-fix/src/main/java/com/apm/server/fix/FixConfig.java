@@ -1,5 +1,6 @@
 package com.apm.server.fix;
 
+import com.apm.server.ai.AiTokenUsageService;
 import com.apm.server.ai.LlmClient;
 import com.apm.server.storage.spi.LogStorage;
 import com.apm.server.storage.spi.TraceStorage;
@@ -26,9 +27,10 @@ public class FixConfig {
     }
 
     @Bean
-    public CodeAgentService codeAgentService(LlmClient llmClient, FixProperties props) {
+    public CodeAgentService codeAgentService(LlmClient llmClient, FixProperties props,
+                                             AiTokenUsageService tokenUsageService) {
         log.info("[Fix] Initializing CodeAgentService");
-        return new CodeAgentService(llmClient, props);
+        return new CodeAgentService(llmClient, props, tokenUsageService);
     }
 
     @Bean

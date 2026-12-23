@@ -33,6 +33,11 @@ public class AiConfig {
     }
 
     @Bean
+    public AiTokenUsageService aiTokenUsageService(AiResultCache cache) {
+        return new AiTokenUsageService(cache);
+    }
+
+    @Bean
     public AnalysisAgent analysisAgent(LlmClient llmClient, AiProperties props,
                                        LogStorage logStorage, TraceStorage traceStorage,
                                        JvmMetricStorage metricStorage) {
@@ -45,18 +50,19 @@ public class AiConfig {
     @Bean
     public LogAnalyzer logAnalyzer(LogStorage logStorage, LlmClient llmClient,
                                     AiProperties props, AiResultCache cache,
-                                    AnalysisAgent analysisAgent) {
+                                    AnalysisAgent analysisAgent, AiTokenUsageService tokenUsageService) {
         log.info("[AI] Initializing LogAnalyzer (maxLogsPerRequest={}, windowMs={}, agentEnabled={})",
                 props.getAnalysis().getMaxLogsPerRequest(), props.getAnalysis().getWindowMs(),
                 props.getAnalysis().getAgent().isEnabled());
-        return new LogAnalyzer(logStorage, llmClient, props, cache, analysisAgent);
+        return new LogAnalyzer(logStorage, llmClient, props, cache, analysisAgent, tokenUsageService);
     }
 
     @Bean
     public ConversationQueryEngine conversationQueryEngine(TraceStorage traceStorage, LogStorage logStorage,
                                                             LlmClient llmClient, AiProperties props,
-                                                            AiResultCache cache) {
+                                                            AiResultCache cache,
+                                                            AiTokenUsageService tokenUsageService) {
         log.info("[AI] Initializing ConversationQueryEngine");
-        return new ConversationQueryEngine(traceStorage, logStorage, llmClient, props, cache);
+        return new ConversationQueryEngine(traceStorage, logStorage, llmClient, props, cache, tokenUsageService);
     }
 }

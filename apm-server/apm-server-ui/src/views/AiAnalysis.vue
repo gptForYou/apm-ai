@@ -104,10 +104,21 @@
             <a-tag v-if="singleResult.agentUsed" color="purple" style="margin-left: 4px">
               Agent · {{ singleResult.toolCallCount || 0 }} 次工具调用
             </a-tag>
+            <a-tag v-if="singleResult.cached" color="orange" style="margin-left: 4px">缓存命中</a-tag>
+            <a-tag v-if="singleResult.tokenUsage" color="gold" style="margin-left: 4px">
+              Tokens {{ formatNumber(singleResult.tokenUsage.totalTokens) }}
+            </a-tag>
             <a-button type="text" size="small" @click="singleResult = null" style="float: right">
               <i class="fas fa-times"></i>
             </a-button>
           </template>
+          <div v-if="singleResult.tokenUsage" class="token-usage-row">
+            <a-tag color="default">Prompt {{ formatNumber(singleResult.tokenUsage.promptTokens) }}</a-tag>
+            <a-tag color="default">Completion {{ formatNumber(singleResult.tokenUsage.completionTokens) }}</a-tag>
+            <a-tag color="gold">Total {{ formatNumber(singleResult.tokenUsage.totalTokens) }}</a-tag>
+            <a-tag color="cyan">缓存 Tokens {{ formatNumber(singleResult.tokenUsage.cachedTokens) }}</a-tag>
+            <a-tag color="purple">LLM 调用 {{ singleResult.tokenUsage.calls || 0 }} 次</a-tag>
+          </div>
           <a-alert v-if="singleResult.rootCause" type="info" show-icon style="margin-bottom: 16px">
             <template #message><strong>根因分析</strong></template>
             <template #description>{{ singleResult.rootCause }}</template>
@@ -180,10 +191,21 @@
             <a-tag v-if="batchResult.agentUsed" color="purple" style="margin-left: 4px">
               Agent · {{ batchResult.toolCallCount || 0 }} 次工具调用
             </a-tag>
+            <a-tag v-if="batchResult.cached" color="orange" style="margin-left: 4px">缓存命中</a-tag>
+            <a-tag v-if="batchResult.tokenUsage" color="gold" style="margin-left: 4px">
+              Tokens {{ formatNumber(batchResult.tokenUsage.totalTokens) }}
+            </a-tag>
             <a-button type="text" size="small" @click="batchResult = null" style="float: right">
               <i class="fas fa-times"></i>
             </a-button>
           </template>
+          <div v-if="batchResult.tokenUsage" class="token-usage-row">
+            <a-tag color="default">Prompt {{ formatNumber(batchResult.tokenUsage.promptTokens) }}</a-tag>
+            <a-tag color="default">Completion {{ formatNumber(batchResult.tokenUsage.completionTokens) }}</a-tag>
+            <a-tag color="gold">Total {{ formatNumber(batchResult.tokenUsage.totalTokens) }}</a-tag>
+            <a-tag color="cyan">缓存 Tokens {{ formatNumber(batchResult.tokenUsage.cachedTokens) }}</a-tag>
+            <a-tag color="purple">LLM 调用 {{ batchResult.tokenUsage.calls || 0 }} 次</a-tag>
+          </div>
           <a-alert v-if="batchResult.rootCause" type="info" show-icon style="margin-bottom: 16px">
             <template #message><strong>根因分析</strong></template>
             <template #description>{{ batchResult.rootCause }}</template>
@@ -274,7 +296,18 @@
             <span><i class="fas fa-robot" style="margin-right: 8px; color: #7c4dff"></i>AI 回答</span>
             <a-tag v-if="queryResult.cached" color="orange" style="margin-left: 8px">缓存</a-tag>
             <a-tag v-if="queryResult.queryType" color="cyan" style="margin-left: 4px">{{ queryResult.queryType }}</a-tag>
+            <a-tag v-if="queryResult.tokenUsage" color="gold" style="margin-left: 4px">
+              Tokens {{ formatNumber(queryResult.tokenUsage.totalTokens) }}
+            </a-tag>
           </template>
+
+          <div v-if="queryResult.tokenUsage" class="token-usage-row">
+            <a-tag color="default">Prompt {{ formatNumber(queryResult.tokenUsage.promptTokens) }}</a-tag>
+            <a-tag color="default">Completion {{ formatNumber(queryResult.tokenUsage.completionTokens) }}</a-tag>
+            <a-tag color="gold">Total {{ formatNumber(queryResult.tokenUsage.totalTokens) }}</a-tag>
+            <a-tag color="cyan">缓存 Tokens {{ formatNumber(queryResult.tokenUsage.cachedTokens) }}</a-tag>
+            <a-tag color="purple">LLM 调用 {{ queryResult.tokenUsage.calls || 0 }} 次</a-tag>
+          </div>
 
           <a-alert v-if="queryResult.answer" type="info" show-icon style="margin-bottom: 16px">
             <template #description>{{ queryResult.answer }}</template>
@@ -316,6 +349,82 @@
               </template>
             </a-table>
           </div>
+        </a-card>
+      </a-tab-pane>
+
+      <!-- ==================== Tab 3: Token 统计 ==================== -->
+      <a-tab-pane key="token" tab="Token 统计">
+        <a-card :bordered="true" style="margin-bottom: 16px">
+          <template #title>
+            <span><i class="fas fa-coins" style="margin-right: 8px; color: #f2c94c"></i>AI Token 使用统计</span>
+            <a-button type="link" size="small" @click="loadTokenStats" :loading="tokenLoading" style="float: right">
+              <i class="fas fa-sync-alt" style="margin-right: 4px"></i>刷新
+            </a-button>
+          </template>
+          <a-row :gutter="16" v-if="tokenStats">
+            <a-col :xs="12" :sm="8" :md="6" :lg="4" style="margin-bottom: 12px">
+              <a-statistic title="请求总数" :value="tokenStats.summary.totalRequests || 0" />
+            </a-col>
+            <a-col :xs="12" :sm="8" :md="6" :lg="4" style="margin-bottom: 12px">
+              <a-statistic title="分析 / 修复 / 查询" :value="`${tokenStats.summary.analysisRequests || 0} / ${tokenStats.summary.fixRequests || 0} / ${tokenStats.summary.queryRequests || 0}`" />
+            </a-col>
+            <a-col :xs="12" :sm="8" :md="6" :lg="4" style="margin-bottom: 12px">
+              <a-statistic title="LLM 调用次数" :value="tokenStats.summary.llmCalls || 0" />
+            </a-col>
+            <a-col :xs="12" :sm="8" :md="6" :lg="4" style="margin-bottom: 12px">
+              <a-statistic title="Total Tokens" :value="formatNumber(tokenStats.summary.totalTokens)" />
+            </a-col>
+            <a-col :xs="12" :sm="8" :md="6" :lg="4" style="margin-bottom: 12px">
+              <a-statistic title="Prompt Tokens" :value="formatNumber(tokenStats.summary.promptTokens)" />
+            </a-col>
+            <a-col :xs="12" :sm="8" :md="6" :lg="4" style="margin-bottom: 12px">
+              <a-statistic title="Completion Tokens" :value="formatNumber(tokenStats.summary.completionTokens)" />
+            </a-col>
+            <a-col :xs="12" :sm="8" :md="6" :lg="4" style="margin-bottom: 12px">
+              <a-statistic title="缓存命中 Tokens" :value="formatNumber(tokenStats.summary.cachedTokens)" />
+            </a-col>
+            <a-col :xs="12" :sm="8" :md="6" :lg="4" style="margin-bottom: 12px">
+              <a-statistic title="结果缓存命中" :value="tokenStats.summary.cacheHitRequests || 0" />
+            </a-col>
+            <a-col :xs="12" :sm="8" :md="6" :lg="4" style="margin-bottom: 12px">
+              <a-statistic title="缓存条目" :value="tokenStats.summary.resultCache?.entries || 0" />
+            </a-col>
+            <a-col :xs="12" :sm="8" :md="6" :lg="4" style="margin-bottom: 12px">
+              <a-statistic title="缓存命中率" :value="`${Math.round((tokenStats.summary.resultCache?.hitRate || 0) * 100)}%`" />
+            </a-col>
+          </a-row>
+          <a-empty v-else description="暂无统计数据" />
+        </a-card>
+
+        <a-card :bordered="true" title="每次调用明细">
+          <a-table
+            :dataSource="tokenStats ? tokenStats.records : []"
+            :columns="tokenColumns"
+            :pagination="{ pageSize: 20, showTotal: t => '共 ' + t + ' 条' }"
+            :loading="tokenLoading"
+            size="small"
+            rowKey="id"
+            :scroll="{ x: 1200 }"
+          >
+            <template #bodyCell="{ column, record }">
+              <template v-if="column.key === 'timestamp'">
+                {{ dayjs(record.timestamp).format('MM-DD HH:mm:ss') }}
+              </template>
+              <template v-if="column.key === 'type'">
+                <a-tag :color="record.type === 'analysis' ? 'blue' : record.type === 'fix' ? 'green' : 'purple'">
+                  {{ typeLabel(record.type) }}
+                </a-tag>
+              </template>
+              <template v-if="column.key === 'target'">
+                <a-tooltip :title="record.target">
+                  <span class="log-msg">{{ truncate(record.target, 40) }}</span>
+                </a-tooltip>
+              </template>
+              <template v-if="column.key === 'cacheHit'">
+                <a-tag :color="record.cacheHit ? 'orange' : 'default'">{{ record.cacheHit ? '命中' : '未命中' }}</a-tag>
+              </template>
+            </template>
+          </a-table>
         </a-card>
       </a-tab-pane>
     </a-tabs>
@@ -366,7 +475,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import axios from 'axios'
 import dayjs from 'dayjs'
@@ -444,6 +553,43 @@ const queryColumns = computed(() => {
 
 const levelColor = (l) => ({ DEBUG: 'default', INFO: 'green', WARN: 'orange', ERROR: 'red' })[l] || 'default'
 const truncate = (s, n) => s && s.length > n ? s.substring(0, n) + '...' : s
+const formatNumber = (n) => Number(n || 0).toLocaleString()
+const typeLabel = (t) => ({ analysis: 'AI 分析', query: '对话查询', fix: 'AI 修复' })[t] || t
+const tokenColumns = [
+  { title: '时间', key: 'timestamp', width: 140 },
+  { title: '类型', key: 'type', width: 90, align: 'center' },
+  { title: '模型', dataIndex: 'model', width: 160, ellipsis: true },
+  { title: '对象', key: 'target', width: 200, ellipsis: true },
+  { title: 'Prompt Tokens', dataIndex: 'promptTokens', width: 120, align: 'right', customRender: ({ text }) => formatNumber(text) },
+  { title: 'Completion Tokens', dataIndex: 'completionTokens', width: 140, align: 'right', customRender: ({ text }) => formatNumber(text) },
+  { title: 'Total Tokens', dataIndex: 'totalTokens', width: 120, align: 'right', customRender: ({ text }) => formatNumber(text) },
+  { title: '缓存 Tokens', dataIndex: 'cachedTokens', width: 120, align: 'right', customRender: ({ text }) => formatNumber(text) },
+  { title: 'LLM 调用', dataIndex: 'llmCalls', width: 90, align: 'center' },
+  { title: '结果缓存', key: 'cacheHit', width: 90, align: 'center' },
+  { title: '耗时', dataIndex: 'durationMs', width: 90, align: 'right', customRender: ({ text }) => `${text || 0}ms` }
+]
+
+// --- Token 统计 ---
+const tokenStats = ref(null)
+const tokenLoading = ref(false)
+
+async function loadTokenStats() {
+  tokenLoading.value = true
+  try {
+    const res = await axios.get('/api/ai/token-stats', { params: { limit: 200 } })
+    tokenStats.value = res.data
+  } catch (e) {
+    if (e.response?.status !== 404) {
+      message.error('加载 Token 统计失败: ' + (e.response?.data?.error || e.message))
+    }
+  } finally {
+    tokenLoading.value = false
+  }
+}
+
+watch(activeTab, (tab) => {
+  if (tab === 'token') loadTokenStats()
+})
 const formatArgs = (args) => {
   if (!args || Object.keys(args).length === 0) return '{}'
   try {
@@ -677,6 +823,12 @@ onMounted(async () => {
 
 <style scoped>
 .ai-page { padding: 0; }
+.token-usage-row {
+  margin-bottom: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
 .log-msg {
   font-family: 'SF Mono', 'Consolas', monospace;
   font-size: 12px;

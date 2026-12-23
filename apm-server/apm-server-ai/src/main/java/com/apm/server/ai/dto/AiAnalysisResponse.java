@@ -30,6 +30,8 @@ public class AiAnalysisResponse {
     private int totalErrors;
     /** Whether result came from cache */
     private boolean cached;
+    /** Token usage consumed by this analysis request */
+    private TokenUsage tokenUsage = TokenUsage.zero();
 
     public String getRootCause() { return rootCause; }
     public void setRootCause(String rootCause) { this.rootCause = rootCause; }
@@ -53,6 +55,8 @@ public class AiAnalysisResponse {
     public void setTotalErrors(int totalErrors) { this.totalErrors = totalErrors; }
     public boolean isCached() { return cached; }
     public void setCached(boolean cached) { this.cached = cached; }
+    public TokenUsage getTokenUsage() { return tokenUsage; }
+    public void setTokenUsage(TokenUsage tokenUsage) { this.tokenUsage = tokenUsage; }
 
     /**
      * A cluster of similar error logs.

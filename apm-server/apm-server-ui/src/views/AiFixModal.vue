@@ -21,6 +21,14 @@
           </a-tag>
         </template>
       </a-alert>
+      <!-- Token 统计 -->
+      <div v-if="proposal.tokenUsage" class="token-usage-row">
+        <a-tag color="default">Prompt {{ formatNumber(proposal.tokenUsage.promptTokens) }}</a-tag>
+        <a-tag color="default">Completion {{ formatNumber(proposal.tokenUsage.completionTokens) }}</a-tag>
+        <a-tag color="gold">Total Tokens {{ formatNumber(proposal.tokenUsage.totalTokens) }}</a-tag>
+        <a-tag color="cyan">缓存 Tokens {{ formatNumber(proposal.tokenUsage.cachedTokens) }}</a-tag>
+        <a-tag color="purple">LLM 调用 {{ proposal.tokenUsage.calls || 0 }} 次</a-tag>
+      </div>
 
       <!-- 变更文件列表 -->
       <div v-if="proposal.changes && proposal.changes.length" style="margin-bottom: 16px">
@@ -268,6 +276,8 @@ function toggleEdit(idx) {
   editingIdx.value = editingIdx.value === idx ? -1 : idx
 }
 
+const formatNumber = (n) => Number(n || 0).toLocaleString()
+
 function renderDiffLines(change) {
   if (!change.diff) {
     // 没有 diff 时，按行对比 original 和 fixed
@@ -302,6 +312,12 @@ function renderDiffLines(change) {
 </script>
 
 <style scoped>
+.token-usage-row {
+  margin-bottom: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
 .diff-container {
   background: #0d1117;
   border: 1px solid #30363d;

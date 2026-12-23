@@ -5,6 +5,7 @@ import com.apm.common.model.SpanDTO;
 import com.apm.common.model.TraceDTO;
 import com.apm.server.ai.dto.ConversationRequest;
 import com.apm.server.ai.dto.ConversationResponse;
+import com.apm.server.ai.dto.TokenUsage;
 import com.apm.server.ai.prompt.PromptTemplates;
 import com.apm.server.storage.spi.LogStorage;
 import com.apm.server.storage.spi.TraceStorage;
@@ -28,15 +29,18 @@ public class ConversationQueryEngine {
     private final LlmClient llmClient;
     private final AiProperties props;
     private final AiResultCache cache;
+    private final AiTokenUsageService tokenUsageService;
     private final ObjectMapper mapper;
 
     public ConversationQueryEngine(TraceStorage traceStorage, LogStorage logStorage,
-                                    LlmClient llmClient, AiProperties props, AiResultCache cache) {
+                                    LlmClient llmClient, AiProperties props, AiResultCache cache,
+                                    AiTokenUsageService tokenUsageService) {
         this.traceStorage = traceStorage;
         this.logStorage = logStorage;
         this.llmClient = llmClient;
         this.props = props;
         this.cache = cache;
+        this.tokenUsageService = tokenUsageService;
         this.mapper = new ObjectMapper();
     }
 
@@ -44,6 +48,7 @@ public class ConversationQueryEngine {
      * Translate natural language to structured query and execute.
      */
     public ConversationResponse query(ConversationRequest request) {
+        long startMs = System.currentTimeMillis();
         String question = request.getQuestion();
         if (question == null || question.trim().isEmpty()) {
             ConversationResponse resp = new ConversationResponse();
@@ -57,6 +62,8 @@ public class ConversationQueryEngine {
         // Check cache — only cache the LLM translation (queryType + params), not data
         String cacheKey = AiResultCache.key("conversation", question, request.getService());
         String cached = props.getCache().isEnabled() ? cache.get(cacheKey) : null;
+        boolean cacheHit = cached != null;
+        TokenUsage usage = TokenUsage.zero();
         ParsedQuery parsed;
         if (cached != null) {
             parsed = parseQuery(cached);
@@ -78,7 +85,9 @@ public class ConversationQueryEngine {
 
             String userMessage = PromptTemplates.CONVERSATION_QUERY.formatUserMessage(
                     question, request.getService(), servicesHint);
-            String llmResponse = llmClient.chat(systemPrompt, userMessage);
+            LlmClient.ChatResult chatResult = llmClient.chatWithUsage(systemPrompt, userMessage);
+            String llmResponse = chatResult.getContent();
+            usage = chatResult.getUsage();
 
             // 2. Parse LLM response
             parsed = parseQuery(llmResponse);
@@ -96,12 +105,20 @@ public class ConversationQueryEngine {
                     + "- JVM metrics\n"
                     + "- Service topology");
             resp.setModel(props.getLlm().getModel());
+            resp.setCached(cacheHit);
+            resp.setTokenUsage(cacheHit ? TokenUsage.zero() : usage);
+            tokenUsageService.record("query", props.getLlm().getModel(), resp.getTokenUsage(), cacheHit,
+                    System.currentTimeMillis() - startMs, question);
             return resp;
         }
 
         // 3. Execute the query
         ConversationResponse response = executeQuery(parsed);
         response.setModel(props.getLlm().getModel());
+        response.setCached(cacheHit);
+        response.setTokenUsage(cacheHit ? TokenUsage.zero() : usage);
+        tokenUsageService.record("query", props.getLlm().getModel(), response.getTokenUsage(), cacheHit,
+                System.currentTimeMillis() - startMs, question);
 
         return response;
     }

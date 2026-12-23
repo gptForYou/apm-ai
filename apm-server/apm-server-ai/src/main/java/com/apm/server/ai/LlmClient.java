@@ -1,5 +1,6 @@
 package com.apm.server.ai;
 
+import com.apm.server.ai.dto.TokenUsage;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -46,9 +47,16 @@ public class LlmClient {
      * @throws LlmException on API errors
      */
     public String chat(String systemPrompt, String userMessage) {
+        return chatWithUsage(systemPrompt, userMessage).getContent();
+    }
+
+    /**
+     * Single user message chat returning token usage as well.
+     */
+    public ChatResult chatWithUsage(String systemPrompt, String userMessage) {
         List<ChatMessage> history = new ArrayList<>();
         history.add(new ChatMessage("user", userMessage == null ? "" : userMessage));
-        return chat(systemPrompt, history);
+        return chatWithUsage(systemPrompt, history);
     }
 
     /**
@@ -56,6 +64,13 @@ public class LlmClient {
      * Used by the bounded analysis agent to carry tool observations across turns.
      */
     public String chat(String systemPrompt, List<ChatMessage> history) {
+        return chatWithUsage(systemPrompt, history).getContent();
+    }
+
+    /**
+     * Same as {@link #chat(String, List)} but also returns the token usage reported by the provider.
+     */
+    public ChatResult chatWithUsage(String systemPrompt, List<ChatMessage> history) {
         try {
             ObjectNode body = mapper.createObjectNode();
             body.put("model", config.getModel());
@@ -126,15 +141,94 @@ public class LlmClient {
             if (choices == null || choices.isEmpty()) {
                 throw new LlmException("LLM returned no choices");
             }
-            String content = choices.get(0).get("message").get("content").asText();
-            log.debug("[LLM] Response length={}", content.length());
-            return content;
+            JsonNode choice = choices.get(0);
+            if (choice == null || !choice.isObject()) {
+                throw new LlmException("LLM returned empty choice");
+            }
+            JsonNode message = choice.get("message");
+            JsonNode contentNode = message != null ? message.get("content") : null;
+            String content = contentNode != null && !contentNode.isNull() ? contentNode.asText() : "";
+            TokenUsage usage = parseUsage(root.get("usage"));
+            usage.setCalls(1);
+            if (content.isEmpty()) {
+                log.warn("[LLM] Response content is empty: finish_reason={} usage={}",
+                        choice.path("finish_reason").asText(""),
+                        usage.getTotalTokens());
+            }
+            log.debug("[LLM] Response length={} tokens(prompt={}, completion={}, total={}, cached={})",
+                    content.length(), usage.getPromptTokens(), usage.getCompletionTokens(),
+                    usage.getTotalTokens(), usage.getCachedTokens());
+            return new ChatResult(content, usage, config.getModel());
 
         } catch (LlmException e) {
             throw e;
         } catch (Exception e) {
             throw new LlmException("LLM request failed: " + e.getMessage(), e);
         }
+    }
+
+    /**
+     * Parse OpenAI-compatible usage object, including common prompt-cache hit fields.
+     */
+    private TokenUsage parseUsage(JsonNode usage) {
+        if (usage == null || !usage.isObject()) {
+            return TokenUsage.zero();
+        }
+        long prompt = firstLong(usage, "prompt_tokens", "input_tokens");
+        long completion = firstLong(usage, "completion_tokens", "output_tokens");
+        long total = firstLong(usage, "total_tokens");
+        if (total <= 0 && (prompt > 0 || completion > 0)) {
+            total = prompt + completion;
+        }
+        long cached = firstLong(usage, "cached_tokens", "prompt_cache_hit_tokens", "cache_read_input_tokens");
+        JsonNode promptDetails = usage.get("prompt_tokens_details");
+        if (promptDetails != null && promptDetails.isObject()) {
+            long value = firstLong(promptDetails, "cached_tokens");
+            if (value > 0) {
+                cached = value;
+            }
+        }
+        JsonNode inputDetails = usage.get("input_tokens_details");
+        if (inputDetails != null && inputDetails.isObject()) {
+            long value = firstLong(inputDetails, "cached_tokens");
+            if (value > 0) {
+                cached = value;
+            }
+        }
+        // Some gateways nest cache fields directly under usage
+        if (cached <= 0) {
+            cached = firstLong(usage, "cache_hit_tokens", "prompt_cache_hit_tokens");
+        }
+        return new TokenUsage(prompt, completion, total, Math.max(0, cached));
+    }
+
+    private static long firstLong(JsonNode node, String... names) {
+        for (String name : names) {
+            JsonNode value = node.get(name);
+            if (value != null && value.isNumber()) {
+                return value.asLong();
+            }
+        }
+        return 0;
+    }
+
+    /**
+     * Chat completion content plus token usage.
+     */
+    public static class ChatResult {
+        private final String content;
+        private final TokenUsage usage;
+        private final String model;
+
+        public ChatResult(String content, TokenUsage usage, String model) {
+            this.content = content;
+            this.usage = usage;
+            this.model = model;
+        }
+
+        public String getContent() { return content; }
+        public TokenUsage getUsage() { return usage; }
+        public String getModel() { return model; }
     }
 
     private void addMessage(ArrayNode messages, String role, String content) {

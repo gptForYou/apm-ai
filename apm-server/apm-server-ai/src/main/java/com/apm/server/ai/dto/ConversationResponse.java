@@ -22,6 +22,8 @@ public class ConversationResponse {
     private String model;
     /** Whether result came from cache */
     private boolean cached;
+    /** Token usage consumed by this query request */
+    private TokenUsage tokenUsage = TokenUsage.zero();
 
     public String getAnswer() { return answer; }
     public void setAnswer(String answer) { this.answer = answer; }
@@ -37,4 +39,6 @@ public class ConversationResponse {
     public void setModel(String model) { this.model = model; }
     public boolean isCached() { return cached; }
     public void setCached(boolean cached) { this.cached = cached; }
+    public TokenUsage getTokenUsage() { return tokenUsage; }
+    public void setTokenUsage(TokenUsage tokenUsage) { this.tokenUsage = tokenUsage; }
 }

@@ -27,13 +27,16 @@ public class AiController {
     private final ConversationQueryEngine conversationEngine;
     private final LlmClient llmClient;
     private final AiProperties props;
+    private final AiTokenUsageService tokenUsageService;
 
     public AiController(LogAnalyzer logAnalyzer, ConversationQueryEngine conversationEngine,
-                        LlmClient llmClient, AiProperties props) {
+                        LlmClient llmClient, AiProperties props,
+                        AiTokenUsageService tokenUsageService) {
         this.logAnalyzer = logAnalyzer;
         this.conversationEngine = conversationEngine;
         this.llmClient = llmClient;
         this.props = props;
+        this.tokenUsageService = tokenUsageService;
     }
 
     /**
@@ -59,6 +62,7 @@ public class AiController {
             result.put("toolCallCount", response.getToolCallCount());
             result.put("steps", response.getSteps());
             result.put("evidence", response.getEvidence());
+            result.put("tokenUsage", response.getTokenUsage());
             return ResponseEntity.ok(result);
         } catch (LlmException e) {
             result.put("error", "LLM request failed: " + e.getMessage());
@@ -89,6 +93,7 @@ public class AiController {
             result.put("total", response.getTotal());
             result.put("model", response.getModel());
             result.put("cached", response.isCached());
+            result.put("tokenUsage", response.getTokenUsage());
             return ResponseEntity.ok(result);
         } catch (LlmException e) {
             result.put("error", "LLM request failed: " + e.getMessage());
@@ -116,7 +121,17 @@ public class AiController {
         result.put("endpoint", props.getLlm().getEndpoint());
         boolean connected = llmClient.testConnection();
         result.put("connected", connected);
-        result.put("cacheEntries", 0);
+        result.put("cacheEntries", tokenUsageService.cacheEntries());
         return ResponseEntity.ok(result);
+    }
+
+    /**
+     * Token usage statistics for AI analysis / query / fix requests.
+     * GET /api/ai/token-stats?limit=50
+     */
+    @GetMapping("/token-stats")
+    public ResponseEntity<Map<String, Object>> tokenStats(
+            @RequestParam(value = "limit", defaultValue = "50") int limit) {
+        return ResponseEntity.ok(tokenUsageService.stats(limit));
     }
 }
