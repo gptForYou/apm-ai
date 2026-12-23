@@ -106,18 +106,18 @@
             </a-tag>
             <a-tag v-if="singleResult.cached" color="orange" style="margin-left: 4px">缓存命中</a-tag>
             <a-tag v-if="singleResult.tokenUsage" color="gold" style="margin-left: 4px">
-              Tokens {{ formatNumber(singleResult.tokenUsage.totalTokens) }}
+              总令牌数 {{ formatNumber(singleResult.tokenUsage.totalTokens) }}
             </a-tag>
             <a-button type="text" size="small" @click="singleResult = null" style="float: right">
               <i class="fas fa-times"></i>
             </a-button>
           </template>
           <div v-if="singleResult.tokenUsage" class="token-usage-row">
-            <a-tag color="default">Prompt {{ formatNumber(singleResult.tokenUsage.promptTokens) }}</a-tag>
-            <a-tag color="default">Completion {{ formatNumber(singleResult.tokenUsage.completionTokens) }}</a-tag>
-            <a-tag color="gold">Total {{ formatNumber(singleResult.tokenUsage.totalTokens) }}</a-tag>
-            <a-tag color="cyan">缓存 Tokens {{ formatNumber(singleResult.tokenUsage.cachedTokens) }}</a-tag>
-            <a-tag color="purple">LLM 调用 {{ singleResult.tokenUsage.calls || 0 }} 次</a-tag>
+            <a-tag color="default">提示词令牌 {{ formatNumber(singleResult.tokenUsage.promptTokens) }}</a-tag>
+            <a-tag color="default">输出令牌 {{ formatNumber(singleResult.tokenUsage.completionTokens) }}</a-tag>
+            <a-tag color="gold">总令牌数 {{ formatNumber(singleResult.tokenUsage.totalTokens) }}</a-tag>
+            <a-tag color="cyan">缓存命中令牌 {{ formatNumber(singleResult.tokenUsage.cachedTokens) }}</a-tag>
+            <a-tag color="purple">模型调用 {{ singleResult.tokenUsage.calls || 0 }} 次</a-tag>
           </div>
           <a-alert v-if="singleResult.rootCause" type="info" show-icon style="margin-bottom: 16px">
             <template #message><strong>根因分析</strong></template>
@@ -193,18 +193,18 @@
             </a-tag>
             <a-tag v-if="batchResult.cached" color="orange" style="margin-left: 4px">缓存命中</a-tag>
             <a-tag v-if="batchResult.tokenUsage" color="gold" style="margin-left: 4px">
-              Tokens {{ formatNumber(batchResult.tokenUsage.totalTokens) }}
+              总令牌数 {{ formatNumber(batchResult.tokenUsage.totalTokens) }}
             </a-tag>
             <a-button type="text" size="small" @click="batchResult = null" style="float: right">
               <i class="fas fa-times"></i>
             </a-button>
           </template>
           <div v-if="batchResult.tokenUsage" class="token-usage-row">
-            <a-tag color="default">Prompt {{ formatNumber(batchResult.tokenUsage.promptTokens) }}</a-tag>
-            <a-tag color="default">Completion {{ formatNumber(batchResult.tokenUsage.completionTokens) }}</a-tag>
-            <a-tag color="gold">Total {{ formatNumber(batchResult.tokenUsage.totalTokens) }}</a-tag>
-            <a-tag color="cyan">缓存 Tokens {{ formatNumber(batchResult.tokenUsage.cachedTokens) }}</a-tag>
-            <a-tag color="purple">LLM 调用 {{ batchResult.tokenUsage.calls || 0 }} 次</a-tag>
+            <a-tag color="default">提示词令牌 {{ formatNumber(batchResult.tokenUsage.promptTokens) }}</a-tag>
+            <a-tag color="default">输出令牌 {{ formatNumber(batchResult.tokenUsage.completionTokens) }}</a-tag>
+            <a-tag color="gold">总令牌数 {{ formatNumber(batchResult.tokenUsage.totalTokens) }}</a-tag>
+            <a-tag color="cyan">缓存命中令牌 {{ formatNumber(batchResult.tokenUsage.cachedTokens) }}</a-tag>
+            <a-tag color="purple">模型调用 {{ batchResult.tokenUsage.calls || 0 }} 次</a-tag>
           </div>
           <a-alert v-if="batchResult.rootCause" type="info" show-icon style="margin-bottom: 16px">
             <template #message><strong>根因分析</strong></template>
@@ -297,16 +297,16 @@
             <a-tag v-if="queryResult.cached" color="orange" style="margin-left: 8px">缓存</a-tag>
             <a-tag v-if="queryResult.queryType" color="cyan" style="margin-left: 4px">{{ queryResult.queryType }}</a-tag>
             <a-tag v-if="queryResult.tokenUsage" color="gold" style="margin-left: 4px">
-              Tokens {{ formatNumber(queryResult.tokenUsage.totalTokens) }}
+              总令牌数 {{ formatNumber(queryResult.tokenUsage.totalTokens) }}
             </a-tag>
           </template>
 
           <div v-if="queryResult.tokenUsage" class="token-usage-row">
-            <a-tag color="default">Prompt {{ formatNumber(queryResult.tokenUsage.promptTokens) }}</a-tag>
-            <a-tag color="default">Completion {{ formatNumber(queryResult.tokenUsage.completionTokens) }}</a-tag>
-            <a-tag color="gold">Total {{ formatNumber(queryResult.tokenUsage.totalTokens) }}</a-tag>
-            <a-tag color="cyan">缓存 Tokens {{ formatNumber(queryResult.tokenUsage.cachedTokens) }}</a-tag>
-            <a-tag color="purple">LLM 调用 {{ queryResult.tokenUsage.calls || 0 }} 次</a-tag>
+            <a-tag color="default">提示词令牌 {{ formatNumber(queryResult.tokenUsage.promptTokens) }}</a-tag>
+            <a-tag color="default">输出令牌 {{ formatNumber(queryResult.tokenUsage.completionTokens) }}</a-tag>
+            <a-tag color="gold">总令牌数 {{ formatNumber(queryResult.tokenUsage.totalTokens) }}</a-tag>
+            <a-tag color="cyan">缓存命中令牌 {{ formatNumber(queryResult.tokenUsage.cachedTokens) }}</a-tag>
+            <a-tag color="purple">模型调用 {{ queryResult.tokenUsage.calls || 0 }} 次</a-tag>
           </div>
 
           <a-alert v-if="queryResult.answer" type="info" show-icon style="margin-bottom: 16px">
@@ -353,10 +353,10 @@
       </a-tab-pane>
 
       <!-- ==================== Tab 3: Token 统计 ==================== -->
-      <a-tab-pane key="token" tab="Token 统计">
+      <a-tab-pane key="token" tab="令牌统计">
         <a-card :bordered="true" style="margin-bottom: 16px">
           <template #title>
-            <span><i class="fas fa-coins" style="margin-right: 8px; color: #f2c94c"></i>AI Token 使用统计</span>
+            <span><i class="fas fa-coins" style="margin-right: 8px; color: #f2c94c"></i>AI 令牌使用统计</span>
             <a-button type="link" size="small" @click="loadTokenStats" :loading="tokenLoading" style="float: right">
               <i class="fas fa-sync-alt" style="margin-right: 4px"></i>刷新
             </a-button>
@@ -369,19 +369,19 @@
               <a-statistic title="分析 / 修复 / 查询" :value="`${tokenStats.summary.analysisRequests || 0} / ${tokenStats.summary.fixRequests || 0} / ${tokenStats.summary.queryRequests || 0}`" />
             </a-col>
             <a-col :xs="12" :sm="8" :md="6" :lg="4" style="margin-bottom: 12px">
-              <a-statistic title="LLM 调用次数" :value="tokenStats.summary.llmCalls || 0" />
+              <a-statistic title="模型调用次数" :value="tokenStats.summary.llmCalls || 0" />
             </a-col>
             <a-col :xs="12" :sm="8" :md="6" :lg="4" style="margin-bottom: 12px">
-              <a-statistic title="Total Tokens" :value="formatNumber(tokenStats.summary.totalTokens)" />
+              <a-statistic title="总令牌数" :value="formatNumber(tokenStats.summary.totalTokens)" />
             </a-col>
             <a-col :xs="12" :sm="8" :md="6" :lg="4" style="margin-bottom: 12px">
-              <a-statistic title="Prompt Tokens" :value="formatNumber(tokenStats.summary.promptTokens)" />
+              <a-statistic title="提示词令牌" :value="formatNumber(tokenStats.summary.promptTokens)" />
             </a-col>
             <a-col :xs="12" :sm="8" :md="6" :lg="4" style="margin-bottom: 12px">
-              <a-statistic title="Completion Tokens" :value="formatNumber(tokenStats.summary.completionTokens)" />
+              <a-statistic title="输出令牌" :value="formatNumber(tokenStats.summary.completionTokens)" />
             </a-col>
             <a-col :xs="12" :sm="8" :md="6" :lg="4" style="margin-bottom: 12px">
-              <a-statistic title="缓存命中 Tokens" :value="formatNumber(tokenStats.summary.cachedTokens)" />
+              <a-statistic title="缓存命中令牌" :value="formatNumber(tokenStats.summary.cachedTokens)" />
             </a-col>
             <a-col :xs="12" :sm="8" :md="6" :lg="4" style="margin-bottom: 12px">
               <a-statistic title="结果缓存命中" :value="tokenStats.summary.cacheHitRequests || 0" />
@@ -560,11 +560,11 @@ const tokenColumns = [
   { title: '类型', key: 'type', width: 90, align: 'center' },
   { title: '模型', dataIndex: 'model', width: 160, ellipsis: true },
   { title: '对象', key: 'target', width: 200, ellipsis: true },
-  { title: 'Prompt Tokens', dataIndex: 'promptTokens', width: 120, align: 'right', customRender: ({ text }) => formatNumber(text) },
-  { title: 'Completion Tokens', dataIndex: 'completionTokens', width: 140, align: 'right', customRender: ({ text }) => formatNumber(text) },
-  { title: 'Total Tokens', dataIndex: 'totalTokens', width: 120, align: 'right', customRender: ({ text }) => formatNumber(text) },
-  { title: '缓存 Tokens', dataIndex: 'cachedTokens', width: 120, align: 'right', customRender: ({ text }) => formatNumber(text) },
-  { title: 'LLM 调用', dataIndex: 'llmCalls', width: 90, align: 'center' },
+  { title: '提示词令牌', dataIndex: 'promptTokens', width: 120, align: 'right', customRender: ({ text }) => formatNumber(text) },
+  { title: '输出令牌', dataIndex: 'completionTokens', width: 140, align: 'right', customRender: ({ text }) => formatNumber(text) },
+  { title: '总令牌数', dataIndex: 'totalTokens', width: 120, align: 'right', customRender: ({ text }) => formatNumber(text) },
+  { title: '缓存命中令牌', dataIndex: 'cachedTokens', width: 120, align: 'right', customRender: ({ text }) => formatNumber(text) },
+  { title: '模型调用', dataIndex: 'llmCalls', width: 90, align: 'center' },
   { title: '结果缓存', key: 'cacheHit', width: 90, align: 'center' },
   { title: '耗时', dataIndex: 'durationMs', width: 90, align: 'right', customRender: ({ text }) => `${text || 0}ms` }
 ]
@@ -580,7 +580,7 @@ async function loadTokenStats() {
     tokenStats.value = res.data
   } catch (e) {
     if (e.response?.status !== 404) {
-      message.error('加载 Token 统计失败: ' + (e.response?.data?.error || e.message))
+      message.error('加载令牌统计失败: ' + (e.response?.data?.error || e.message))
     }
   } finally {
     tokenLoading.value = false

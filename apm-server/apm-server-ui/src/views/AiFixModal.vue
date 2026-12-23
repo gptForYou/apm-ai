@@ -23,11 +23,11 @@
       </a-alert>
       <!-- Token 统计 -->
       <div v-if="proposal.tokenUsage" class="token-usage-row">
-        <a-tag color="default">Prompt {{ formatNumber(proposal.tokenUsage.promptTokens) }}</a-tag>
-        <a-tag color="default">Completion {{ formatNumber(proposal.tokenUsage.completionTokens) }}</a-tag>
-        <a-tag color="gold">Total Tokens {{ formatNumber(proposal.tokenUsage.totalTokens) }}</a-tag>
-        <a-tag color="cyan">缓存 Tokens {{ formatNumber(proposal.tokenUsage.cachedTokens) }}</a-tag>
-        <a-tag color="purple">LLM 调用 {{ proposal.tokenUsage.calls || 0 }} 次</a-tag>
+        <a-tag color="default">提示词令牌 {{ formatNumber(proposal.tokenUsage.promptTokens) }}</a-tag>
+        <a-tag color="default">输出令牌 {{ formatNumber(proposal.tokenUsage.completionTokens) }}</a-tag>
+        <a-tag color="gold">总令牌数 {{ formatNumber(proposal.tokenUsage.totalTokens) }}</a-tag>
+        <a-tag color="cyan">缓存命中令牌 {{ formatNumber(proposal.tokenUsage.cachedTokens) }}</a-tag>
+        <a-tag color="purple">模型调用 {{ proposal.tokenUsage.calls || 0 }} 次</a-tag>
       </div>
 
       <!-- 变更文件列表 -->
