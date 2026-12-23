@@ -353,10 +353,10 @@
       </a-tab-pane>
 
       <!-- ==================== Tab 3: Token 统计 ==================== -->
-      <a-tab-pane key="token" tab="令牌统计">
+      <a-tab-pane key="token" tab="Token 统计">
         <a-card :bordered="true" style="margin-bottom: 16px">
           <template #title>
-            <span><i class="fas fa-coins" style="margin-right: 8px; color: #f2c94c"></i>AI 令牌使用统计</span>
+            <span><i class="fas fa-coins" style="margin-right: 8px; color: #f2c94c"></i>AI Token 使用统计</span>
             <a-button type="link" size="small" @click="loadTokenStats" :loading="tokenLoading" style="float: right">
               <i class="fas fa-sync-alt" style="margin-right: 4px"></i>刷新
             </a-button>
@@ -580,7 +580,7 @@ async function loadTokenStats() {
     tokenStats.value = res.data
   } catch (e) {
     if (e.response?.status !== 404) {
-      message.error('加载令牌统计失败: ' + (e.response?.data?.error || e.message))
+      message.error('加载 Token 统计失败: ' + (e.response?.data?.error || e.message))
     }
   } finally {
     tokenLoading.value = false
