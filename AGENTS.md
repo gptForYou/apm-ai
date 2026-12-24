@@ -32,9 +32,15 @@
 ## 构建步骤（改动 agent / UI 后）
 
 1. UI: `cd apm-server/apm-server-ui && npm run build`（输出到 apm-server-core/src/main/resources/static）
-2. Server: `mvn -q -pl apm-all-in-one -am clean package -DskipTests`（`JAVA_HOME` 用 JDK 17，本机 `D:\jdk17`）
-3. Agent: `mvn -q -pl apm-agent/apm-agent-all -am clean package -DskipTests`（`JAVA_HOME` 用 JDK 8，本机 `D:\jdk`）
-4. 重启 server / demo-app 后必须重新生成测试数据并验证。
+2. Server: `mvn -q -pl apm-all-in-one -am clean package -DskipTests`（`JAVA_HOME` 用 JDK 17，按 `D:\jdk17`）
+3. Agent: `mvn -q -pl apm-agent/apm-agent-all -am clean package -DskipTests`（`JAVA_HOME` 用 JDK 8，按 `D:\jdk`）
+4. 重启 server / demo-app 后生成测试数据并验证。
+
+## 敏感信息与提交约定
+
+- 禁止把真实 API Key、Git Token、数据库口令、`.env`、日志导出等提交到仓库；`system-config.json`、`*.secrets.json`、`*.secrets.key`、`*.log`、`apm-logs.sql` 均已在 `.gitignore` 中忽略。
+- LLM API Key / Git Token 通过系统设置页保存（AES-GCM 加密到 `system-config.secrets.json`）或通过环境变量注入（`DASHSCOPE_API_KEY`、`APM_FIX_GIT_TOKEN`、`OPENSEARCH_*` 等），不要写回 `application.yml` 或文档。
+- 提交前执行 `git status` / `git diff --cached` 检查，确认暂存区无敏感数据与本地运行文件。
 
 ## 浏览器缓存提示
 

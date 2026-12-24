@@ -75,7 +75,10 @@ agent-work/
 .env.local
 .env.*.local
 
-# 系统设置界面保存的本地加密密钥（API Key / Git Token）
+# 系统设置界面保存的本地配置与加密密钥（API Key / Git Token）
+system-config.json
+system-config.secrets.json
+system-config.secrets.key
 *.secrets.json
 *.secrets.key
 

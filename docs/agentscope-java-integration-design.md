@@ -14,17 +14,19 @@
 
 ## 零、实施状态记录（2026-12-24，方案 C 第一版）
 
-### 已实现（工作区改动，未提交）
+### 已实现（已提交）
 
 - **POM / 构建**：根 POM 移除 Boot BOM 与全局 SLF4J，`maven.compiler.source/target` 统一为 1.8；Boot 4.0.3 BOM 下沉到 `apm-server/pom.xml` 与 `apm-all-in-one/pom.xml`；Server 模块统一 Java 17；`storage-opensearch` 纳入默认 reactor；`storage-spi` 改用 `mybatis-plus-spring-boot4-starter:3.5.15` + `mybatis-plus-jsqlparser`；`storage-h2` 增加 `spring-boot-h2console`；`apm-agent` 显式声明 SLF4J 1.7.36 与 Logback 1.2.12；`apm-agent-core` 移除 `tools.jar` 系统依赖。
 - **Boot 4 注册迁移**：`javax.annotation.*` → `jakarta.annotation.*`（5 个文件）；`SystemConfigEnvironmentPostProcessor` 迁到 `org.springframework.boot.EnvironmentPostProcessor` 并更新 `spring.factories` key；`AiConfig` 改为 `@AutoConfiguration` 并迁移到 `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`。
 - **Jackson 3 迁移**：Server 源码 14 个文件 Jackson 2 import → Jackson 3（`tools.jackson.*`），保留 `com.fasterxml.jackson.annotation.JsonIgnore`；修复 `JsonNode.fieldNames()` → `propertyNames()`、`fields()` → `properties().iterator()`。
-- **脚本与文档**：`start-server.cmd` 改为 JDK 17 启动并使用 `apm-all-in-one/target` 产物；`AGENTS.md`、`README.md` 同步 JDK 17 / JDK 8 构建与运行要求及技术栈。
+- **脚本与文档**：`start-server.cmd` 改为 JDK 17 启动并使用 `apm-all-in-one/target` 产物，`start-server.cmd` / `start-demo-app.cmd` 路径统一为 `E:\other\apm-ai`；`AGENTS.md`、`README.md` 同步 JDK 17 / JDK 8 构建运行要求、技术栈、配置与密钥管理规定。
+- **安全清理**：从 Git 历史与代码树移除 `system-config.json`、`apm-logs.sql` 以及历史配置中的 LLM API Key 与数据库口令；`system-config.json` 等本地运行配置/密钥文件加入 `.gitignore`，仅保留本地未跟踪副本；仓库远程更新为 `https://gitee.com/willdas/apm-ai.git`。
 
 ### 已验证
 
 - Server JDK 17 全量构建成功（12 模块）：`JAVA_HOME=D:\jdk17 mvn -pl apm-all-in-one -am clean package -DskipTests`。
 - Agent JDK 8 独立构建成功（16 模块）：`JAVA_HOME=D:\jdk mvn -pl apm-agent/apm-agent-all -am clean package -DskipTests`。
+- demo-app JDK 8 构建成功：`JAVA_HOME=D:\jdk mvn -f demo-app/pom.xml package -DskipTests`。
 - Spring Boot 4.0.3 启动成功（JDK 17.0.14，Tomcat 11，HTTP `:52599` + gRPC `:5299`）；`SystemConfigEnvironmentPostProcessor` 成功加载 `system-config.json`，`/api/config` 返回已脱敏 apiKey（`****`）。
 - AI 自动配置生效：`/api/ai/test`、`/api/ai/analyze`（只读 AnalysisAgent + 结果缓存命中 `cached=true`、命中时 Token 为 0）、`/api/ai/query`、`/api/ai/token-stats` 正常。
 - 默认 OpenSearch 存储：demo-app（JDK 8 + Agent）gRPC 上报成功，`/api/traces`、`/api/traces/{id}`、`/api/logs`、`/api/metrics`、`/api/topology` 返回 200 且有数据；Redis `setget` 正常；`/h2-console/` 返回 200。
@@ -128,7 +130,9 @@
 
 ---
 
-## 三、当前 APM 现状与集成点（已确认）
+## 三、升级前 APM 现状与集成点（已确认，历史快照）
+
+> 本节记录方案 C 实施前的仓库状态（Spring Boot 2.7.18 / Java 11），用于说明升级动因；升级后的实际实现与验证见“零、实施状态记录”。
 
 ### 3.1 构建与运行基线
 
