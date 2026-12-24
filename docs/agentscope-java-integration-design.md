@@ -29,20 +29,22 @@
 | Boot 4 注册机制 | `SystemConfigEnvironmentPostProcessor` 已改为 `org.springframework.boot.EnvironmentPostProcessor`；`AiConfig` 已注册到 `AutoConfiguration.imports` | `apm-server-core/src/main/resources/META-INF/spring.factories`、`apm-server-ai/src/main/resources/META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` |
 | 构建/启动验证 | Server JDK 17（12 模块）、Agent JDK 8（16 模块）、demo-app JDK 8 构建成功；OpenSearch/H2 启动、gRPC 上报、AI 分析/查询/缓存/Token 统计、H2 Console 已验证 | 见第五章“已完成（当前改造已验证）” |
 
-**结论变化**：现在已具备直接内嵌 AgentScope 的运行时前提；**Sidecar 不再是首选路线，而是作为 Protobuf 冲突或依赖体积无法接受的兜底方案**。
+**结论变化**：现在已具备直接内嵌 AgentScope 的运行时前提；**Sidecar 不再是首选路线，而是作为 Jackson 2/依赖体积等风险无法接受时的兜底方案**。
 
 ### 0.2 剩余关键风险排序（改造后）
 
-1. **Protobuf 4.29.3 vs 3.24.4 + gRPC 1.58.0 / protoc 3.24.4（最大风险，未验证）**
-   - `pom.xml:32` 固定 `protobuf-java:3.24.4`；`pom.xml:31` 为 `grpc 1.58.0`；`apm-protocol` 由 protoc 3.24.4 生成。
-   - AgentScope 2.0.5 依赖 `protobuf-java:4.29.3`。
-   - 若直接加依赖，根/Server 的依赖管理会把 AgentScope 的 Protobuf 传递依赖压到 3.24.4（或反之升级全局导致 gRPC 1.58 风险）。必须先做 Phase 0 实测，并注意 Agent 也依赖 gRPC/protobuf 且必须保持 Java 8。
+1. **Jackson 2 版本兼容（中高风险，已做依赖树初核，运行未验证）**
+   - 当前 Server 业务代码使用 Jackson 3；OpenSearch 客户端使用 Jackson 2；AgentScope 2.0.5 的 POM 声明 Jackson 2.21.1（`jackson-databind`/`jsr310`/`yaml`）与 `jackson-annotations:2.21`，但 Boot 4.0.3 BOM 会把它们统一压到 2.20.2 / 2.20（临时 POM 的 `dependency:tree` 已确认）。
+   - 需先按 Boot BOM 的 2.20.2 做编译与真实调用冒烟；若出现 `NoSuchMethodError`/API 缺失，再在 `apm-server/pom.xml` 的 `dependencyManagement` 显式覆盖 Jackson 2 到 2.21.1，并回归 OpenSearch 读写/查询。
 2. **依赖体积与审计（中高风险）**
-   - 仅 `agentscope-core:2.0.5` 就会带入 OkHttp/Kotlin、MCP SDK、K8s client、Aliyun OSS、Jedis、SQLite JDBC、tree-sitter、OpenTelemetry 等大量传递依赖，`apm-all-in-one` fat jar 会明显膨胀，需要评估排除不用的模块并做许可证审计。
-3. **Jackson 2/3 共存与版本覆盖（中风险）**
-   - 当前 Server 业务代码使用 Jackson 3；OpenSearch 客户端使用 Jackson 2；AgentScope 使用 Jackson 2.21.1，而 Boot 4.0.3 BOM 管理 Jackson 2 BOM 2.20.2。引入 AgentScope 时需显式锁定到 2.21.1 并回归 OpenSearch 读写/查询。
-4. **模型能力与扩展参数兼容性（中风险，未验证）**
-   - AgentScope `OpenAIChatModel` 对当前 OpenAI 兼容端点的原生 tool calling、usage 字段以及 `topK/seed/extraBody/stop` 等扩展参数支持度未知；当前自研 `LlmClient` 已支持这些参数（`LlmClient.java:79-101`）。
+   - `agentscope-core:2.0.5` 的**非可选**传递依赖包括 OkHttp 5.3.2 / Kotlin 2.2.x、MCP SDK 0.17.2、tree-sitter / tree-sitter-bash、SQLite JDBC、OpenTelemetry API/Instrumentation、json-schema-validator、commons-compress 等；`apm-all-in-one` fat jar 会增大，需要测量体积与启动时间并做许可证审计。
+   - POM 中 `jedis`、`aliyun-sdk-oss`、`kubernetes-client`、`protobuf-java` 均标记 `optional=true`，**不会进入默认传递依赖**，无需为它们做排除。
+3. **模型能力与扩展参数兼容性（中风险，未验证）**
+   - `OpenAIChatModel` + `GenerateOptions` 支持 `apiKey/baseUrl/endpointPath/modelName`、`temperature/maxTokens/topP/frequencyPenalty/presencePenalty/seed` 与 `additionalBodyParams`（`GenerateOptions.Builder`）；`OpenAIChatFormatter` 对 `stop` 有专门处理、未知参数落入 `extraParams`，可用于等价映射 `extraBody`。
+   - 注意：`GenerateOptions` 虽有 `topK` 字段，但 OpenAI formatter 源码未把 `topK` 写入请求；`topK` 需通过 `additionalBodyParams("top_k", ...)` 传递，实际是否被当前模型端点接受需实测。当前自研 `LlmClient` 已支持这些参数（`LlmClient.java:79-101`）。
+4. **Protobuf/gRPC（已降级为低风险）**
+   - `pom.xml:32` 固定 `protobuf-java:3.24.4`、`pom.xml:31` 为 `grpc 1.58.0`、`apm-protocol` 由 protoc 3.24.4 生成；但 AgentScope 2.0.5 的 `protobuf-java:4.29.3` 在 `agentscope-core` 中标记为 `optional=true`。
+   - 临时 POM（Boot 4.0.3 BOM + `agentscope-core` + `agentscope-extensions-model-openai` + `spring-boot-starter-web`）的 `dependency:tree` 中**没有 `protobuf-java`，也没有 gRPC 版本变化**。仅当后续启用依赖 Protobuf 的可选功能（如某些 A2A/扩展）时才需要重新评估；引入时仍需确认 Agent 模块依赖树不变。
 5. **手工回归成本（中风险）**
    - 仓库仍无 `*Test.java` 自动化测试；引入 AgentScope 后需要手工回归 AI 分析/查询、Token 统计、UI 字段、降级开关和 gRPC/存储。
 6. **starter 自动配置版本差异（中低风险）**
@@ -52,9 +54,9 @@
 
 | 路线 | 改造后评估 | 建议 |
 | --- | --- | --- |
-| **C-1（推荐）：内嵌 `agentscope-core` + `agentscope-extensions-model-openai`**，在 `AiConfig` 手动装配模型/Agent Bean，不继承 Boot starter | 运行时前提已满足；保留现有 `AiProperties`、密钥优先级、阶段开关；依赖风险仍集中在 Protobuf/体积 | **首选**。先做 Phase 0 依赖验证，再接入只读分析 |
+| **C-1（推荐）：内嵌 `agentscope-core` + `agentscope-extensions-model-openai`**，在 `AiConfig` 手动装配模型/Agent Bean，不继承 Boot starter | 运行时前提已满足；保留现有 `AiProperties`、密钥优先级、阶段开关；依赖风险集中在 Jackson 2 版本与 fat jar 体积 | **首选**。先做 Phase 0 依赖验证，再接入只读分析 |
 | C-2：内嵌 `agentscope-spring-boot-starter:2.0.5` | 可用，但多一层 Boot 4.0.1 自动配置依赖，且与现有 `AiConfig` 的自动配置/Bean 所有权需要协调 | 仅当 Phase 0 证明 starter 简化收益明显且无 Bean 冲突时再选 |
-| A：独立 sidecar 运行时（JDK 17，不继承 Server Boot BOM） | 天然隔离 Protobuf/Jackson/Kotlin 依赖；代价是多进程、内部 HTTP + 工具回调、并发/超时/降级设计 | **降级兜底**：若 Phase 0 无法在 1–2 人日内解决 Protobuf 与 gRPC 共存，或 fat jar 体积/许可不可接受，再退回 A |
+| A：独立 sidecar 运行时（JDK 17，不继承 Server Boot BOM） | 天然隔离 Jackson/Kotlin 等依赖；代价是多进程、内部 HTTP + 工具回调、并发/超时/降级设计 | **降级兜底**：若 Phase 0 证明 Jackson 2 覆盖/依赖体积/许可不可接受，或整包启动与回归无法通过，再退回 A |
 
 **核心策略不变**：
 - `ai.autonomy.stage` 仍是唯一自动化总开关（`SystemConfigEnvironmentPostProcessor.java:54-115`）；新增引擎开关用运维配置 `apm.ai.engine=legacy|agentscope`（默认 `legacy`），不放进系统设置 UI，避免与阶段模型冲突。
@@ -66,13 +68,13 @@
 
 | 阶段 | 内容 | 估算 | 说明 |
 | --- | --- | --- | --- |
-| Phase 0 | 依赖验证 spike：加依赖、`dependency:tree`、Protobuf/gRPC 共存、starter/核心 Bean、模型 tool calling/usage/参数实测 | **1–2 人日**（若需升级 gRPC/protoc/protobuf 并回归，再 **+1–3 人日**） | 可在独立分支/可选模块进行，不直接合并到主链 |
+| Phase 0 | 依赖验证 spike：加依赖、`dependency:tree`、Jackson 2.20.2/2.21.1 兼容、Agent 模块不受影响、fat jar 体积、模型 tool calling/usage/参数实测 | **1–2 人日** | 可在独立分支做，不改变默认行为（`apm.ai.engine=legacy`） |
 | Phase 1 | 只读分析内嵌：`AiEngine` 抽象、`AgentScopeEngine`、只读工具适配、Token 映射、缓存与失败降级 | **2–4 人日** + 回归 **1–2 人日** | 建议先上线的最小范围；保留 Legacy 回退 |
 | Phase 2 | 对话查询与会话状态（`AgentStateStore`：Redis/JSON） | 2–4 人日 | 注意用户/会话隔离，禁止 GLOBAL 共享 |
 | Phase 3 | 修复 Agent（提案生成，仍走 `FixPipeline`） | 3–5 人日 | 受 `ai.autonomy.stage` 门禁约束 |
 | Phase 4 | 生产加固（状态持久化、可观测性、Durable、审计等） | 另计 | 视运行需求决定 |
 
-> 说明：原方案 C 的“技术栈升级（8–15 人日）”已完成，不再重复计入。上表是**升级后引入 AgentScope 业务接入**的剩余估算；Phase 0–1 最小只读能力约 **4–8 人日**（另加 Protobuf 升级潜在 1–3 人日）。仓库无自动化测试，回归成本不可忽略。
+> 说明：原方案 C 的“技术栈升级（8–15 人日）”已完成，不再重复计入。上表是**升级后引入 AgentScope 业务接入**的剩余估算；Phase 0–1 最小只读能力约 **4–8 人日**。`protobuf-java` 已在 `agentscope-core` POM 中确认 `optional=true`，默认依赖树不含 Protobuf 4，不再预留 gRPC/protoc 升级工时。仓库无自动化测试，回归成本不可忽略。
 
 ---
 
@@ -161,17 +163,17 @@
 | 依赖 | AgentScope 2.0.5 声明版本 | 当前 APM 状态与风险 |
 | --- | --- | --- |
 | `io.projectreactor:reactor-core` | 3.8.2 | Boot 4.0.3 管理 3.8.3，patch 兼容；以 Boot BOM 为准 |
-| `com.fasterxml.jackson.core:jackson-databind` / annotations / jsr310 / yaml | 2.21.1 / 2.21 等 | Boot 4.0.3 的 Jackson 2 BOM 为 2.20.2；需覆盖到 2.21.1 并回归 OpenSearch（Jackson 2）与 Jackson 3 业务代码 |
+| `com.fasterxml.jackson.core:jackson-databind` / annotations / jsr310 / yaml | 2.21.1 / 2.21 等 | Boot 4.0.3 BOM 会统一解析到 2.20.2 / 2.20（临时依赖树已确认）；先验证 2.20.2 运行兼容，必要时在 Server POM 覆盖到 2.21.1 并回归 OpenSearch（Jackson 2）与 Jackson 3 业务代码 |
 | `org.slf4j:slf4j-api` | 2.0.17 | Boot 4.0.3 管理 2.0.17；Agent 仍独立固定 1.7.36，二者不共 classpath |
-| `org.yaml:snakeyaml` | 2.6 | Boot 4.0.3 管理 2.5；需覆盖或验证（低风险） |
-| `com.google.protobuf:protobuf-java` | **4.29.3** | **与当前固定 3.24.4 + gRPC 1.58.0 + protoc 3.24.4 冲突（高风险）** |
+| `org.yaml:snakeyaml` | 2.6 | Boot 4.0.3 BOM 解析到 2.5；低风险，实测配置加载，必要时覆盖 2.6 |
+| `com.google.protobuf:protobuf-java` | **4.29.3（optional=true）** | **不进入默认传递依赖**；临时依赖树未出现 `protobuf-java`，与当前 gRPC 1.58.0 / protobuf 3.24.4 无冲突（仅在使用依赖 Protobuf 的可选功能时再评估） |
 | `com.squareup.okhttp3:okhttp` / `okhttp-jvm` | 5.3.2 | 带入 Kotlin 运行时；当前 Server 无冲突，但增大 fat jar |
 | `io.modelcontextprotocol.sdk:mcp` | 0.17.2 | 体积/许可/依赖需检查 |
-| `org.xerial:sqlite-jdbc` | 3.47.1.0 | 额外本地库依赖 |
-| `redis.clients:jedis` | 7.4.1 | 额外客户端；与 demo-app 无关（demo-app 使用自身 Jedis） |
-| `com.aliyun.oss:aliyun-sdk-oss` | 3.18.5 | 体积较大，需评估是否可排除未使用路径 |
-| `io.fabric8:kubernetes-client` | 7.8.0 | 体积较大，需评估是否可排除未使用路径 |
-| `io.opentelemetry:opentelemetry-api` | 1.61.0 | 可观测 API，注意版本冲突 |
+| `org.xerial:sqlite-jdbc` | 3.47.1.0（Boot BOM 解析到 3.50.3.0） | 额外本地库依赖；不影响现有存储接口 |
+| `redis.clients:jedis` | 7.4.1（optional=true） | 不进入默认依赖树；与 demo-app 无关 |
+| `com.aliyun.oss:aliyun-sdk-oss` | 3.18.5（optional=true） | 不进入默认依赖树，无需为该路径排除 |
+| `io.fabric8:kubernetes-client` | 7.8.0（optional=true） | 不进入默认依赖树，无需为该路径排除 |
+| `io.opentelemetry:opentelemetry-api` | 1.61.0（Boot BOM 解析到 1.55.0） | 低风险；注意版本对齐与启动冒烟 |
 | `com.networknt:json-schema-validator` | 2.0.0 | 工具 schema 校验 |
 | `com.github.victools:jsonschema-generator` / `-module-jackson` | 4.38.0 | 工具 schema 生成 |
 | `io.github.bonede:tree-sitter` / `tree-sitter-bash` | 0.24.4 / 0.23.3 | Harness/代码分析用 |
@@ -191,10 +193,11 @@
 - **状态存储**：`InMemoryAgentStateStore`、`JsonFileAgentStateStore`、`RedisAgentStateStore`（`agentscope-extensions-redis`）、`MysqlAgentStateStore`（`agentscope-extensions-mysql`）、`OssAgentStateStore`；`DistributedStore` 统一注入 state store / base store / snapshot / execution guard。
 - **工具**：`AgentTool` / `ToolBase`（`name`、`description`、JSON Schema 参数、`Mono<ToolResultBlock> callAsync`、`isReadOnly`、`isConcurrencySafe`、`checkPermissions`）或 `@Tool` 注解；`Toolkit` 支持 MCP。
 - **模型与 Token**：
-  - `ChatResponse.getUsage()` 返回 `io.agentscope.core.model.ChatUsage`，字段：`inputTokens`、`outputTokens`、`cachedTokens`、`cacheCreationTokens`、`reasoningTokens`、`toolUsePromptTokens`、`time`；**没有 totalTokens**。
-  - 每次模型调用可通过 `ModelCallEndEvent.getUsage()` 监听采集，多轮 ReAct 需要累加。
+  - `ChatResponse.getUsage()` 返回 `io.agentscope.core.model.ChatUsage`，字段：`inputTokens`、`outputTokens`、`cachedTokens`、`cacheCreationTokens`、`reasoningTokens`、`toolUsePromptTokens`、`time`；`getTotalTokens()` 为计算属性（`inputTokens + outputTokens`）。
+  - 每次模型调用可通过 `ModelCallEndEvent.getUsage()` 监听采集（`ReActAgent.streamEvents(...)` 事件流），多轮 ReAct 需要累加；`AgentResultEvent.getResult()` 可取最终 `Msg`。
 - **Harness 记忆/压缩**：Flush、Consolidation、Compaction 会产生额外 LLM 调用，Flush/offload 默认异步；Phase 1 不启用这些能力，若后续启用必须纳入 Token 统计或显式关闭。
-- **模型扩展**：OpenAI 兼容端点使用 `agentscope-extensions-model-openai` 的 `OpenAIChatModel.builder().apiKey(...).modelName(...)`；对 `topK`、`seed`、`extraBody`、`stop` 的支持度未验证。
+- **模型扩展**：OpenAI 兼容端点使用 `agentscope-extensions-model-openai` 的 `OpenAIChatModel.builder().apiKey(...).modelName(...).baseUrl(...).endpointPath(...).generateOptions(...)`；`OpenAIClient` 会根据 `baseUrl` + `endpointPath` 拼接 URL，并在 `baseUrl` 以 `/vN` 结尾时自动避免重复 `/v1`。
+  - 参数映射：`GenerateOptions.Builder` 支持 `temperature/maxTokens/topP/frequencyPenalty/presencePenalty/topK/seed/additionalBodyParams`；OpenAI formatter 实际应用 `topP/frequencyPenalty/presencePenalty/seed`，`stop` 通过 `additionalBodyParams("stop", List)` 设置，`extraBody` 的其他键经 `additionalBodyParams` 透传到 `extraParams`；`topK` 未被 OpenAIChatFormatter 直接应用，需用 `additionalBodyParams("top_k", value)` 传递并实测端点兼容性。
 
 ---
 
@@ -215,33 +218,30 @@
 | Spring Boot | 4.0.3 | starter 基于 4.0.1；core 不强制 Boot | **基本兼容**（starter 有 patch 级差异） | C-1 手动 Bean，不引 starter；如引 starter 则做启动冒烟与 Bean 冲突检查 |
 | Spring Framework | 7.0.5（Boot BOM） | 未锁定（Boot 4.0.1 基线） | 低风险 | 由 Boot 4.0.3 BOM 统一管理 |
 | Jackson 3 | 3.0.4（Boot BOM），Server 业务代码使用 | AgentScope 不使用 | 兼容 | 新业务/接口继续 Jackson 3，不把 Jackson 2 类型暴露到 Controller DTO |
-| Jackson 2 | Boot BOM 2.20.2（OpenSearch 使用） | 2.21.1 | **需覆盖/验证** | 在 `apm-server/pom.xml` 显式覆盖 Jackson 2 版本到 2.21.1，回归 OpenSearch 读写/查询 |
+| Jackson 2 | Boot BOM 2.20.2 / 2.20（OpenSearch 使用） | 2.21.1 / 2.21 | **需验证** | 先用 Boot BOM 2.20.2 做编译/调用冒烟；若 API 不兼容，在 `apm-server/pom.xml` 显式覆盖 Jackson 2 到 2.21.1，并回归 OpenSearch 读写/查询 |
 | Reactor | 3.8.3（Boot BOM） | 3.8.2 | 兼容（patch） | 以 Boot BOM 为准 |
-| SnakeYAML | 2.5（Boot BOM） | 2.6 | 低风险 | 显式覆盖到 2.6 或实测 2.5 下 AgentScope 配置解析 |
+| SnakeYAML | 2.5（Boot BOM） | 2.6 | 低风险 | 实测 2.5 下 AgentScope 配置解析，必要时覆盖到 2.6 |
 | SLF4J/Logback | Server 使用 Boot BOM（2.0.17 / 1.5.32）；Agent 独立 1.7.36 / 1.2.12 | 2.0.17 | **兼容**（模块隔离） | 不要修改 Agent 的 SLF4J/Logback 锁定版本 |
 | MyBatis-Plus | 3.5.15 Boot4 starter | 无直接依赖 | 兼容 | 保持现状，避免贸然升级到面向 Boot 4.1 的 3.5.18/3.5.19 |
-| OpenSearch | 2.10.0 + Jakarta JSON + Jackson 2 | AgentScope 也带 Jackson 2 | 需回归 | 锁定 Jackson 2 版本后回归 OpenSearch 默认存储 |
-| Protobuf / gRPC | protobuf 3.24.4、gRPC 1.58.0、protoc 3.24.4（Agent 也依赖） | protobuf 4.29.3 | **高风险** | Phase 0 实测；优先验证排除/隔离 AgentScope 的 protobuf；否则评估升级 gRPC/protoc 并确认 Agent JDK8 兼容，或退回 sidecar |
+| OpenSearch | 2.10.0 + Jakarta JSON + Jackson 2 | AgentScope 也带 Jackson 2 | 需回归 | Jackson 2 版本确定后回归 OpenSearch 默认存储 |
+| Protobuf / gRPC | protobuf 3.24.4、gRPC 1.58.0、protoc 3.24.4（Agent 也依赖） | protobuf 4.29.3（**optional=true**） | **低风险**（临时依赖树无 protobuf-java） | 引入后确认 Agent 依赖树不变；仅当启用依赖 Protobuf 的可选功能时再评估版本隔离 |
 | H2 / MySQL | H2 2.2.224、MySQL connector 8.0.33 | 无直接依赖 | 兼容 | 本轮重点回归 AI/存储；MySQL 仍需后续回归 |
 | 浏览器/UI | Vue 3 静态资源 | 无直接依赖 | 兼容 | 保持 `/api/ai/*` 响应结构，前端不改字段语义 |
 | 运行形态 | 单进程 `apm-all-in-one` | 内嵌或 sidecar | fat jar 增大 | Phase 0 记录 jar 体积/启动时间/依赖许可证；必要时排除未使用模块 |
 
-### 3.3 Protobuf/gRPC 冲突的可行处理路径（Phase 0 重点）
+### 3.3 Protobuf/gRPC 冲突评估（已核实，低风险）
 
-1. **先验证 AgentScope 的只读分析路径是否真的加载 Protobuf 4 类**
-   - 仅在 `apm-server-ai` 引入 `agentscope-core` + `agentscope-extensions-model-openai`，检查 `mvn dependency:tree`；若只读分析/Tool calling 不触达 Protobuf 依赖类，评估是否可通过 exclusion 移除（必须运行期验证，不能只编译通过）。
-2. **升级共享 gRPC/protobuf 栈**
-   - 需要同时改根 `pom.xml` 的 `grpc.version` / `protobuf.version`、`apm-protocol` 的 protoc 生成链、Server 与 Agent 的 gRPC 实现。
-   - **约束**：Agent 必须保持 Java 8 兼容；`apm-protocol` 被 Agent 与 Server 共同使用。若 gRPC/protobuf 升级路径要求 Java 11+，必须改为 Agent/Server 分离版本或放弃共享升级，因此风险显著高于普通依赖升级，需单独评估。
-3. **回退 sidecar（方案 A）**
-   - 若 1–2 人日内无法证明核心路径兼容、且 2 人不希望承担 gRPC/Agent 兼容性风险，则 sidecar 仍是可靠选择：AgentScope 独立 jar/进程，Server 保留现有 gRPC/protobuf 3.24.4。
+- `agentscope-core:2.0.5` POM 中 `protobuf-java:4.29.3` 为 `optional=true`，Maven 默认不会传递给 `apm-server-ai`；临时 POM（Boot 4.0.3 BOM + core + openai 扩展）`dependency:tree` 未出现 `protobuf-java`，也未改变 gRPC 1.58.0 / protobuf 3.24.4 版本。
+- 因此**不需要**在 Phase 0 预留 gRPC/protoc 升级，也无需用 exclusion 处理 Protobuf。
+- 仅当后续启用依赖 Protobuf 的可选能力（例如某些 A2A 扩展、`agentscope-harness` 的可选组件）时，才需要重新检查依赖树；届时优先在 `apm-server-ai` 做排除/隔离，避免升级共享 `apm-protocol` 栈影响 Agent 的 Java 8 兼容。
+- 若出现无法隔离的依赖冲突，仍保留 sidecar（第六章）作为兜底，但当前无证据表明需要走该兜底。
 
 ### 3.4 Jackson 2/3 共存的约束
 
 - Server 业务代码（Controller、Config、Storage SPI、Agent 业务）统一使用 Jackson 3：`tools.jackson.databind.*`、`tools.jackson.core.type.TypeReference`；注解仍为 `com.fasterxml.jackson.annotation.JsonIgnore`。
 - OpenSearch 客户端和 AgentScope 内部使用 Jackson 2（`com.fasterxml.jackson.*`）。两套包名不同可以共存，但需要注意：
   - 不要把 AgentScope 的 Jackson 2 `JsonNode` / `ObjectMapper` 泄漏到 Controller/DTO；在 `AgentScopeEngine` 内部转换为现有 DTO（`TokenUsage`、`AiAnalysisResponse` 等）。
-  - 通过 `apm-server/pom.xml` 的 `dependencyManagement` 覆盖 Jackson 2 版本到 2.21.1（覆盖 Boot 4.0.3 BOM 的 2.20.2）；升级后回归 OpenSearch 与 AgentScope 两条链路。
+  - 不要主动把 Jackson 2 版本写进根 POM；先在 `apm-server/pom.xml` 的子依赖树里验证 Boot BOM 的 2.20.2 是否满足 AgentScope 2.0.5；若运行期报 `NoSuchMethodError`/缺方法，再在 `apm-server/pom.xml` 的 `dependencyManagement` 覆盖 Jackson 2 到 2.21.1 并回归 OpenSearch 与 AgentScope 两条链路。
   - 避免在根 POM 引入 Jackson 2 管理影响其它模块（Agent/common 等）。
 
 ---
@@ -270,7 +270,7 @@
 
 说明：
 - 当前 `apm-server-core` 通过依赖 `apm-server-ai` 与 `apm-server-fix` 把它们打入同一应用（`apm-server-core/pom.xml:75-82`），因此 Phase 1 不需要新建运行模块；AgentScope 依赖放在 `apm-server-ai/pom.xml` 即可。
-- 如果 Phase 0 发现依赖隔离/体积确实不可控，保留原方案 A 的独立 sidecar 作为兜底（见第六章）。
+- 如果 Phase 0 发现依赖体积/许可/Jackson 2 兼容性确实不可控，保留原方案 A 的独立 sidecar 作为兜底（见第六章）。
 
 ### 4.2 关键集成设计
 
@@ -285,15 +285,18 @@
    - `stage=readonly` 只注册只读工具；修复提案仅在 `confirm-fix`/`auto-fix`/`autonomous` 且 `apm.fix.enabled=true` 时可用；`off` 时不创建 AgentScope 模型/Agent。
 
 3. **模型与密钥**
-   - 通过 `SystemConfigService.resolveAiApiKey(...)` / `SystemConfigEnvironmentPostProcessor` 解析后的配置构造 `OpenAIChatModel`，显式传入 endpoint/model/apiKey/timeout 及扩展参数；不依赖 `ModelRegistry` 的环境变量自动发现。
+   - 通过 `SystemConfigService.resolveAiApiKey(...)` / `SystemConfigEnvironmentPostProcessor` 解析后的配置构造 `OpenAIChatModel`，显式传入 endpoint 拆分后的 `baseUrl`/`endpointPath`、model、apiKey、`GenerateOptions` 及扩展参数；不依赖 `ModelRegistry` 的环境变量自动发现。
    - 不把密钥写入日志、异常信息或响应；自定义 `LlmClient` 的现有脱敏/优先级逻辑保持一致。
-   - Phase 0 需对比 `LlmClient.java:79-101` 与 `OpenAIChatModel` 对 `topP/topK/frequencyPenalty/presencePenalty/stop/seed/extraBody` 的支持；不支持的参数需评估降级策略或保留 Legacy 处理。
+   - 参数映射：`temperature/maxTokens/topP/frequencyPenalty/presencePenalty/seed` 直接映射到 `GenerateOptions`；`stop` 通过 `additionalBodyParams("stop", List)`；`extraBody` JSON 解析后逐项并入 `additionalBodyParams`；`topK > 0` 通过 `additionalBodyParams("top_k", topK)`。需要验证目标端点对 `top_k/stop/extraBody` 的接受情况；不支持的参数不应导致整条分析链路失败（可忽略或报错降级）。
+   - 当前 `endpoint` 是完整 `/chat/completions` URL；实现 URL 解析辅助：若以 `/chat/completions` 结尾则拆成 `baseUrl`（去掉尾部）+ 默认 `endpointPath=/v1/chat/completions`（`OpenAIClient` 会对 `/vN` 结尾的 baseUrl 自动去重），否则保持 `baseUrl=endpoint` 并 `endpointPath=""`；Phase 0 用当前配置实测两类 URL。
+   - 超时：使用 `ExecutionConfig.builder().timeout(Duration.ofMillis(llm.timeoutMs))` 或模型/工具执行配置；外层 `CompletableFuture.get(maxDurationMs)` 硬超时，保证不无限阻塞。
 
 4. **Token 统计映射**
-   - 监听 `ModelCallEndEvent.getUsage()` 累加每次模型调用（多轮 ReAct 按实际调用次数累加 `calls`）：
+   - 通过 `ReActAgent.streamEvents(...)` 消费事件流：`ModelCallEndEvent.getUsage()` 累加每次模型调用（多轮 ReAct 按实际调用次数累加 `calls`），`AgentResultEvent.getResult()` 取最终文本；若 `streamEvents` 在某模型/配置下不可用，则在 `Model` 包装层记录 `ChatResponse.getUsage()`。
+   - 映射规则：
      - `promptTokens = sum(inputTokens)`
      - `completionTokens = sum(outputTokens)`
-     - `totalTokens = promptTokens + completionTokens`（`ChatUsage` 无 total）
+     - `totalTokens = sum(getTotalTokens())`，且保证等于 `promptTokens + completionTokens`（`ChatUsage.getTotalTokens()` 即二者之和）
      - `cachedTokens = sum(cachedTokens)`（输入子集，不重复累加）
    - 当前 `TokenUsage` 仅有 `promptTokens/completionTokens/totalTokens/cachedTokens/calls`（`dto/TokenUsage.java`）；`reasoningTokens`/`cacheCreationTokens`/`toolUsePromptTokens` 若需统计，先决定是否扩展 DTO，避免改变现有前端/接口字段。
    - 调用 `AiTokenUsageService.record(type, model, usage, cacheHit, durationMs, target)`（`AiTokenUsageService.java:53`）保持 `/api/ai/token-stats`、`/api/ai/analyze`、`/api/ai/query`、修复提案现有结构与缓存命中 `TokenUsage.zero()` / `cacheHit=true` 语义不变。
@@ -311,7 +314,7 @@
 
 | 阶段 | 范围 | 主要工作 | 验收 |
 | --- | --- | --- | --- |
-| Phase 0（1–2 人日，Protobuf 额外 +1–3） | 技术验证 / 依赖 spike | 在 `apm-server-ai` 临时/分支加 AgentScope 依赖，核对 `dependency:tree`、Jackson 2.21.1 覆盖、Protobuf/gRPC 共存、Agent 模块不受影响、fat jar 体积；验证当前模型端点的原生 tool calling、流式、`usage` 字段与 `topK/seed/extraBody/stop` | 明确依赖冲突解决方案；模型参数兼容性结论；jar 体积/许可证评估；不改变默认行为（`apm.ai.engine=legacy`） |
+| Phase 0（1–2 人日） | 技术验证 / 依赖 spike | 在 `apm-server-ai` 临时/分支加 AgentScope 依赖，核对 `dependency:tree`、Agent 模块依赖树不变、fat jar 体积与启动时间；验证 Boot BOM 下 Jackson 2.20.2 是否兼容（必要时覆盖 2.21.1 并回归 OpenSearch）；验证当前模型端点的原生 tool calling、流式、`usage` 字段与 `topP/topK/seed/extraBody/stop` 参数 | 明确依赖与版本结论；模型参数兼容性结论；jar 体积/许可证评估；默认行为保持 `apm.ai.engine=legacy` |
 | Phase 1（2–4 人日 + 回归 1–2） | 只读分析 | `AiEngine` 抽象、`AgentScopeEngine`、只读工具适配（复用 `ReadOnlyTools` 边界）、`ChatUsage`→`TokenUsage` 映射、缓存/Token 记录、失败回退、配置解析 | `/api/ai/analyze` 结构不变；Token 与 Legacy 统计口径一致或差异有说明；缓存命中 0 Token + `cacheHit=true`；禁用 AgentScope/超时/异常自动回退；`ai.autonomy.stage` 行为不变 |
 | Phase 2 | 对话查询 + 会话 | 接入查询工具与 `AgentStateStore`（Redis/JSON）；超时、步数、结果上限 | 多轮会话恢复、用户/会话隔离、缓存与 Token 不回归 |
 | Phase 3 | 修复 Agent | 提案生成/代码检索增强，仍由 `FixPipeline` 执行；可选沙箱 | 提案 schema 兼容、路径/编译门禁通过、阶段门禁生效、失败可回退 `CodeAgentService` |
@@ -321,7 +324,7 @@
 
 - 配置级回滚：`apm.ai.engine=legacy` 即可切回现有 `LlmClient`/`AnalysisAgent`；无需回滚依赖版本（但需保留启动兼容）。
 - 运行时降级：AgentScope 调用异常/超时自动回退 Legacy 并记录告警，不改变现有 `/api/ai/*` 响应结构。
-- 发布隔离：AgentScope 引入作为独立里程碑，不与存储/配置修复混合；如 Phase 0 发现无法解决 Protobuf/体积问题，则停止内嵌，改用第六章 sidecar 方案。
+- 发布隔离：AgentScope 引入作为独立里程碑，不与存储/配置修复混合；如 Phase 0 发现无法解决 Jackson 2 兼容、体积或许可问题，则停止内嵌，改用第六章 sidecar 方案。
 
 ---
 
@@ -341,9 +344,9 @@
 ### 待验证（引入 AgentScope 前/中）
 
 - [ ] AgentScope 依赖仅加入 `apm-server-ai` 后，Agent/`apm-common`/`apm-protocol`/demo-app 依赖树不受影响（仍 Java 8）。
-- [ ] `mvn dependency:tree` 检查：`agentscope-core:2.0.5` + `agentscope-extensions-model-openai:2.0.5` 的 Protobuf 4.29.3 传递依赖处理方案；核心路径是否真的需要 Protobuf 4。
-- [ ] 若需升级 gRPC/protoc/protobuf：确认 Agent 仍可在 JDK 8 编译运行、gRPC 收发与 `apm-protocol` 生成代码兼容。
-- [ ] Jackson 2 覆盖到 2.21.1 后，OpenSearch 默认存储读写/查询与 AgentScope 均正常；Server 业务 Jackson 3 接口不变。
+- [ ] `mvn dependency:tree` 检查：`agentscope-core:2.0.5` + `agentscope-extensions-model-openai:2.0.5` 加入 `apm-server-ai` 后默认依赖树无 `protobuf-java`（POM 中为 optional），Agent 依赖树不变。
+- [ ] 确认 Boot BOM 下 Jackson 2.20.2 可用于 AgentScope 2.0.5 运行期；若需覆盖到 2.21.1，回归 OpenSearch 默认存储读写/查询与 AgentScope，Server 业务 Jackson 3 接口不变。
+- [ ] `ReActAgent.streamEvents(...)` 可采集 `ModelCallEndEvent` 的 usage 与 `AgentResultEvent` 的最终结果；多轮调用 `TokenUsage.calls/totalTokens` 累加正确。
 - [ ] SnakeYAML 2.6 / Reactor 3.8.3 / OpenSearch 2.10 / MyBatis-Plus 3.5.15 共同启动无 `NoSuchMethodError`/Bean 冲突。
 - [ ] 不使用 starter 的手动 Bean 方案启动冒烟；如用 `agentscope-spring-boot-starter:2.0.5` 与 Boot 4.0.3 做兼容验证（Bean 冲突/自动配置）。
 - [ ] 当前配置的 OpenAI 兼容端点/模型上的原生 tool calling、流式、`ChatUsage` 字段与 `topK/seed/extraBody/stop` 支持实测。
@@ -359,7 +362,7 @@
 
 ## 六、兜底方案：独立 sidecar 运行时（原方案 A，保留）
 
-> 仅当第六章的“直接内嵌”在 Phase 0 无法解决 Protobuf/gRPC 冲突或 fat jar 体积/许可不可接受时采用；此时当前 Server 已升级到 Boot 4.0.3，但 sidecar 仍有依赖隔离优势。
+> 仅当第六章的“直接内嵌”在 Phase 0 无法解决 Jackson 2 兼容/依赖体积/许可问题或 fat jar 启动失败时采用；此时当前 Server 已升级到 Boot 4.0.3，但 sidecar 仍有依赖隔离优势。
 
 ```
 ┌──────────────────── apm-server（JDK 17，Boot 4.0.3，现有）────────────────────┐
@@ -401,6 +404,7 @@
 
 - 当前仓库：`pom.xml`、`apm-server/pom.xml`、`apm-all-in-one/pom.xml`、`apm-agent/pom.xml`、各模块 `pom.xml`、`apm-server-core` 配置类、`apm-server-ai`、`apm-server-fix`、`apm-server-storage`、`application.yml`、`start-server.cmd`、`start-demo-app.cmd`。
 - 当前构建/运行验证记录（见本文件第五章“已完成（当前改造已验证）”及仓库 `README.md`、`AGENTS.md`）。
+- 2026-12-24 依赖初核：Maven Central `agentscope-core:2.0.5` POM（`protobuf-java`/`jedis`/`aliyun-sdk-oss`/`kubernetes-client` 为 optional）、`agentscope-extensions-model-openai:2.0.5` POM、临时 POM（Boot 4.0.3 BOM + 上述两依赖 + `spring-boot-starter-web`）的 `dependency:tree`；AgentScope 2.0.5 源码/jar 的 `OpenAIChatModel`/`GenerateOptions`/`ChatUsage`/`ReActAgent`/`AgentTool` 方法签名。
 - Maven Central POM（AgentScope 2.0.5 相关事实沿用升级前核对）：
   - `org.springframework.boot:spring-boot-dependencies:4.0.3`（Spring Framework 7.0.5、Jackson 3.0.4、Jackson 2 BOM 2.20.2、Reactor 3.8.3、SLF4J 2.0.17、Logback 1.5.32、SnakeYAML 2.5、Tomcat 11.0.18、H2 2.4.240、MySQL 9.6.0、Jakarta Annotation 3.0.0）
   - `io.agentscope:agentscope-core:2.0.5`、`io.agentscope:agentscope-extensions-model-openai:2.0.5`、`io.agentscope:agentscope-spring-boot-starter:2.0.5`
