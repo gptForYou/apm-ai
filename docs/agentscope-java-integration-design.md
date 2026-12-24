@@ -427,6 +427,8 @@
 - `state-store=memory`：运行后未创建 `~/.agentscope`、未在 workspace 写文件；workspace 使用临时占位目录 `%TEMP%/apm-agentscope/workspace`。
 - `state-store=json-file`：仅写入配置的 `target/agentscope-state-test` 目录（`apm-analysis/analysis-<uuid>/agent_state.json`），未写 `~/.agentscope/state`；目录已加入 `.gitignore` 约定。
 - 配置双入口：`system-config.json` 写入 `ai.engine`/`ai.agentscope` 后重启生效；`/api/config`、`/api/config/ai` 返回新字段且密钥脱敏；PUT 非法值（engine=foo、stateStore=foo、sandbox=foo、port=70000、database=-5、空路径/镜像）归一化为 `legacy`/`memory`/`none`/`0`/`0`/默认路径/`ubuntu:22.04`；`stateStore=redis` 保留并复用共享 Redis。
+- 模型参数映射：本地 mock 端点实测请求体包含 `top_k=7`、`stop=["STOP1","STOP2"]`、`enable_thinking=false`，核心 `temperature` 未被 extraBody 覆盖；`/api/ai/test`、`/api/ai/query`、缓存命中（`cached=true`/0 Token）与 `/api/ai/token-stats` 已回归。
+- Redis 不可用场景：`state-store=redis` + 不可达端口时记录 warn 并回退 `memory`，分析请求仍成功。
 - 当前开发机无 Docker CLI：`sandbox=docker` 且 `ai.autonomy.stage=autonomous` 时 `AgentScopeSandboxFactory.isDockerAvailable()` 返回 false，按受控失败回退 Legacy；`readonly` 等非权限 4 阶段即使配置 `docker`，配置归一化与运行时也会强制忽略/置为 `none`，未静默改用本机可写文件系统。
 
 **未完成/待后续**

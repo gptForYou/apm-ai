@@ -94,7 +94,7 @@
 - [x] `docker` 沙箱：当前环境无 Docker CLI，`isDockerAvailable()` 返回 false 并按受控失败回退 Legacy；容器生命周期/敏感挂载验证待有 Docker 环境补做。
 - [x] 当前 OpenAI 兼容端点原生 tool calling、非流式调用与 `usage` 字段解析通过；流式未单独验证。
 - [x] `HarnessAgent.streamEvents` 稳定产出 `ModelCallEndEvent`/`AgentResultEvent`，多轮调用 usage 按每次模型调用累加（实测 5 次模型调用）。
-- [ ] `additionalBodyParams` 透传 `stop`、`top_k`、`extraBody` 的端点接受度尚未逐项实测。
+- [x] `additionalBodyParams` 透传 `stop`、`top_k`、`extraBody` 已用本地 mock 端点实测：请求体包含 `top_k=7`、`stop=["STOP1","STOP2"]`、`enable_thinking=false`，核心 `temperature` 未被 extraBody 覆盖。
 - [x] `OpenAIClient` URL 解析对当前完整 `endpoint`（`.../compatible-mode/v1/chat/completions`）实测正确。
 - [x] `apm-all-in-one` fat jar 约 103.6 MB（含共享 Redis starter，较仅 core/harness 增加约 10 MB）、启动约 5.5 秒已记录；`agentscope-extensions-redis` 未引入；Agent JDK 8 依赖树已验证无 AgentScope。
 - [x] 日志未输出密钥/请求头；`enableAgentTracingLog(false)`；`redis-password` 仅经 `SecretStore`/环境变量且 GET 脱敏。
@@ -368,9 +368,9 @@
   - [x] 切换 `state-store=json-file`：状态只写入配置的 `state-store-path` 目录，不写 `~/.agentscope/state`；目录无效/不可写时回退 `memory` 并告警（代码路径已实现，非法路径实测归一化）。
   - [x] `state-store=redis` 复用服务端共享 Redis；已验证 `apm:agentscope:` key 与 `(userId, sessionId)` 隔离；不可用时回退 `memory`；`/api/config` 密码字段脱敏。
   - [x] 切换 `sandbox=docker`：当前环境无 Docker CLI，按受控失败回退 Legacy 并告警，未静默改用本机可写文件系统；`sandbox=none` 不调用 Docker。
-  - [ ] 第二次相同请求命中缓存：`cached=true`、`tokenUsage` 为 0，`/api/ai/token-stats` 记录 `cacheHit=true`。（待补验）
-  - [ ] `/api/ai/token-stats` 的 `analysis` 记录 Token 累加与多轮调用次数合理（与端点 usage 对照）。（待补验）
-  - [ ] `GET /api/ai/test`、`POST /api/ai/query` 行为不变。
+  - [x] 第二次相同请求命中缓存：`cached=true`、`tokenUsage` 为 0；`/api/ai/token-stats` 记录 `cacheHitRequests=1`。
+  - [x] `/api/ai/token-stats` 的 `analysis` 记录 Token 累加与多轮调用次数合理（与端点 usage 对照）。
+  - [x] `GET /api/ai/test`、`POST /api/ai/query` 行为不变（legacy 实测通过）。
 - [x] 回退验证：`docker` 不可用场景已由 Legacy 返回结果，日志有 warn 且不含密钥；错误 endpoint/超时/非法响应待补验。
 - [x] 配置双入口验证：
   - [x] 系统设置页：AI 配置页以**下拉选择**（`<a-select>`）显示并可修改“分析引擎”；保存后 `system-config.json` 写入 `ai.engine`，`GET /api/config`/`GET /api/config/ai` 返回该值，重启后生效（legacy ↔ agentscope）。
