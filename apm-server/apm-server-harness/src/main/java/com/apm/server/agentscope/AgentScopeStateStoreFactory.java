@@ -5,6 +5,9 @@ import io.agentscope.core.state.InMemoryAgentStateStore;
 import io.agentscope.core.state.JsonFileAgentStateStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.data.redis.connection.RedisConnection;
+import org.springframework.data.redis.core.StringRedisTemplate;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -13,15 +16,21 @@ import java.util.Locale;
 /**
  * 按配置创建 AgentScope 状态存储。
  *
- * <p>Phase 1 可用：memory（默认）/ json-file。redis 扩展因同时引入 Jedis/Redisson/Lettuce
- * 三套客户端且体积/冲突风险未通过 Phase 0 决策门，当前构建不启用；若配置为 redis，
- * 会告警并回退 memory，不影响只读分析。</p>
+ * <p>Phase 1 可用：memory（默认）/ json-file / redis。redis 复用服务端共享的
+ * Spring Data Redis（`spring.data.redis.*`）连接，不再引入 agentscope-extensions-redis
+ * 的三套客户端；初始化/连接失败时回退 memory，不影响只读分析。</p>
  *
  * <p>json-file 路径非法/不可写时同样回退 memory，绝不静默写入默认 ~/.agentscope/state。</p>
  */
 public class AgentScopeStateStoreFactory {
 
     private static final Logger log = LoggerFactory.getLogger(AgentScopeStateStoreFactory.class);
+
+    private final ObjectProvider<StringRedisTemplate> redisTemplateProvider;
+
+    public AgentScopeStateStoreFactory(ObjectProvider<StringRedisTemplate> redisTemplateProvider) {
+        this.redisTemplateProvider = redisTemplateProvider;
+    }
 
     public AgentStateStore create(AgentScopeProperties properties) {
         AgentScopeProperties props = properties == null ? new AgentScopeProperties() : properties;
@@ -35,7 +44,20 @@ public class AgentScopeStateStoreFactory {
                         safeMessage(e));
             }
         } else if ("redis".equals(mode)) {
-            log.warn("[AgentScope] redis state store is not enabled in this build; falling back to memory");
+            StringRedisTemplate redis = redisTemplateProvider == null
+                    ? null : redisTemplateProvider.getIfAvailable();
+            if (redis == null) {
+                log.warn("[AgentScope] shared Redis is not configured; falling back to memory");
+            } else {
+                try (RedisConnection connection = redis.getConnectionFactory().getConnection()) {
+                    connection.ping();
+                    log.info("[AgentScope] Using server-shared Redis state store (prefix apm:agentscope:)");
+                    return new AgentScopeRedisStateStore(redis);
+                } catch (Exception e) {
+                    log.warn("[AgentScope] shared Redis unavailable ({}), falling back to memory",
+                            safeMessage(e));
+                }
+            }
         }
         return new InMemoryAgentStateStore();
     }

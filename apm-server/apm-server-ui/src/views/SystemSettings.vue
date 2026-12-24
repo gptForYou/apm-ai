@@ -209,9 +209,10 @@
                     <a-select v-model:value="config.ai.agentscope.stateStore" style="width: 100%">
                       <a-select-option value="memory">memory（默认，无落盘）</a-select-option>
                       <a-select-option value="json-file">json-file（本地文件）</a-select-option>
+                      <a-select-option value="redis">redis（服务端共享 Redis）</a-select-option>
                     </a-select>
                     <div class="field-hint">
-                      redis 因依赖体积/冲突未通过 Phase 0 决策门，当前版本不提供；配置文件中的 redis 会回退 memory。
+                      redis 复用服务端共享的 <span class="mono">spring.data.redis</span> 连接；以下连接字段留空/0 即使用共享配置。
                     </div>
                   </a-form-item>
                 </a-col>
@@ -237,6 +238,29 @@
                 <a-form-item label="Docker 镜像 (sandboxImage)">
                   <a-input v-model:value="config.ai.agentscope.sandboxImage" placeholder="ubuntu:22.04" />
                   <div class="field-hint">要求宿主机 docker CLI 可用；不可用时受控失败并回退 legacy。</div>
+                </a-form-item>
+              </a-col>
+            </a-row>
+            <a-row v-if="config.ai.engine === 'agentscope' && config.ai.agentscope.stateStore === 'redis'" :gutter="24">
+              <a-col :span="6">
+                <a-form-item label="Redis Host（可选）">
+                  <a-input v-model:value="config.ai.agentscope.redisHost" placeholder="留空使用 spring.data.redis" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="6">
+                <a-form-item label="Redis Port（可选）">
+                  <a-input-number v-model:value="config.ai.agentscope.redisPort" :min="0" :max="65535" style="width: 100%" placeholder="0 = 共享配置" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="6">
+                <a-form-item label="Redis Database（可选）">
+                  <a-input-number v-model:value="config.ai.agentscope.redisDatabase" :min="0" style="width: 100%" placeholder="0 = 共享配置" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="6">
+                <a-form-item label="Redis Password（可选）">
+                  <a-input-password v-model:value="config.ai.agentscope.redisPassword" placeholder="留空使用 spring.data.redis.password" autocomplete="off" />
+                  <div class="field-hint">AES-GCM 加密保存；环境变量 APM_AGENTSCOPE_REDIS_PASSWORD / APM_REDIS_PASSWORD 优先。</div>
                 </a-form-item>
               </a-col>
             </a-row>
@@ -1133,8 +1157,8 @@ const config = reactive({
     agentscope: {
       stateStore: 'memory',
       stateStorePath: './data/agentscope/state',
-      redisHost: '127.0.0.1',
-      redisPort: 6379,
+      redisHost: '',
+      redisPort: 0,
       redisDatabase: 0,
       redisPassword: '',
       sandbox: 'none',

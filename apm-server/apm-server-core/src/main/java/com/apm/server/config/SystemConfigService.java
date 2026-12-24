@@ -23,9 +23,10 @@ import java.util.Map;
  * JSON 文件中的配置由 {@link SystemConfigEnvironmentPostProcessor} 在启动时注入，
  * 因此保存后需重启服务生效。
  * <p>
- * 界面保存的密钥（ai.apiKey / fix.token）不下发到 system-config.json，
+ * 界面保存的密钥（ai.apiKey / fix.token / ai.agentscope.redisPassword）不下发到 system-config.json，
  * 仅以 AES-GCM 加密形式保存在本地未纳入版本控制的密钥文件中；GET 只返回脱敏值。
- * 环境变量（DASHSCOPE_API_KEY / APM_FIX_GIT_TOKEN）优先级高于界面配置。
+ * 环境变量（DASHSCOPE_API_KEY / APM_FIX_GIT_TOKEN / APM_AGENTSCOPE_REDIS_PASSWORD）优先级更高。
+ * AgentScope Redis 状态存储复用服务端共享 spring.data.redis；ai.agentscope.redis* 仅作可选覆盖。
  */
 @Service
 public class SystemConfigService {
@@ -79,9 +80,9 @@ public class SystemConfigService {
     private String aiAgentscopeStateStore;
     @Value("${apm.ai.agentscope.stateStorePath:./data/agentscope/state}")
     private String aiAgentscopeStateStorePath;
-    @Value("${apm.ai.agentscope.redisHost:127.0.0.1}")
+    @Value("${apm.ai.agentscope.redisHost:}")
     private String aiAgentscopeRedisHost;
-    @Value("${apm.ai.agentscope.redisPort:6379}")
+    @Value("${apm.ai.agentscope.redisPort:0}")
     private int aiAgentscopeRedisPort;
     @Value("${apm.ai.agentscope.redisDatabase:0}")
     private int aiAgentscopeRedisDatabase;
@@ -223,7 +224,7 @@ public class SystemConfigService {
         aiAgentscope.put("stateStore", normalizeAgentscopeStateStore(aiAgentscopeStateStore));
         aiAgentscope.put("stateStorePath", normalizeStateStorePath(aiAgentscopeStateStorePath));
         aiAgentscope.put("redisHost", normalizeRedisHost(aiAgentscopeRedisHost));
-        aiAgentscope.put("redisPort", normalizePort(aiAgentscopeRedisPort, 6379));
+        aiAgentscope.put("redisPort", normalizeRedisPort(aiAgentscopeRedisPort));
         aiAgentscope.put("redisDatabase", Math.max(0, aiAgentscopeRedisDatabase));
         aiAgentscope.put("redisPassword", "");
         aiAgentscope.put("sandbox", normalizeAgentscopeSandbox(aiAgentscopeSandbox));
@@ -385,7 +386,7 @@ public class SystemConfigService {
             asc.put("stateStore", normalizeAgentscopeStateStore(aiAgentscopeStateStore));
             asc.put("stateStorePath", normalizeStateStorePath(aiAgentscopeStateStorePath));
             asc.put("redisHost", normalizeRedisHost(aiAgentscopeRedisHost));
-            asc.put("redisPort", normalizePort(aiAgentscopeRedisPort, 6379));
+            asc.put("redisPort", normalizeRedisPort(aiAgentscopeRedisPort));
             asc.put("redisDatabase", Math.max(0, aiAgentscopeRedisDatabase));
             asc.put("redisPassword", "");
             asc.put("sandbox", normalizeAgentscopeSandbox(aiAgentscopeSandbox));
@@ -399,7 +400,7 @@ public class SystemConfigService {
         added |= putIfAbsent(asc, "stateStore", normalizeAgentscopeStateStore(aiAgentscopeStateStore));
         added |= putIfAbsent(asc, "stateStorePath", normalizeStateStorePath(aiAgentscopeStateStorePath));
         added |= putIfAbsent(asc, "redisHost", normalizeRedisHost(aiAgentscopeRedisHost));
-        added |= putIfAbsent(asc, "redisPort", normalizePort(aiAgentscopeRedisPort, 6379));
+        added |= putIfAbsent(asc, "redisPort", normalizeRedisPort(aiAgentscopeRedisPort));
         added |= putIfAbsent(asc, "redisDatabase", Math.max(0, aiAgentscopeRedisDatabase));
         added |= putIfAbsent(asc, "redisPassword", "");
         added |= putIfAbsent(asc, "sandbox", normalizeAgentscopeSandbox(aiAgentscopeSandbox));
@@ -422,17 +423,13 @@ public class SystemConfigService {
     }
 
     /**
-     * 当前构建未引入 agentscope-extensions-redis，redis 选项归一化为 memory 并告警。
+     * 允许 memory / json-file / redis；非法值回退 memory。
+     * redis 复用服务端共享 spring.data.redis，连接失败时由状态存储工厂回退 memory。
      */
     private String normalizeAgentscopeStateStore(String raw) {
         String value = raw == null ? "" : raw.trim().toLowerCase();
-        if ("memory".equals(value) || "json-file".equals(value)) {
+        if ("memory".equals(value) || "json-file".equals(value) || "redis".equals(value)) {
             return value;
-        }
-        if ("redis".equals(value)) {
-            logger.warn("[SystemConfig] ai.agentscope.stateStore=redis is not enabled in this build; "
-                    + "falling back to memory");
-            return "memory";
         }
         if (!value.isEmpty()) {
             logger.warn("[SystemConfig] Invalid ai.agentscope.stateStore '{}', falling back to memory", value);
@@ -467,11 +464,12 @@ public class SystemConfigService {
 
     private String normalizeRedisHost(String raw) {
         String value = raw == null ? "" : raw.trim();
-        return value.isEmpty() ? "127.0.0.1" : value;
+        return value;
     }
 
-    private int normalizePort(int value, int fallback) {
-        return value >= 1 && value <= 65535 ? value : fallback;
+    /** 0 表示使用 spring.data.redis 的共享配置。 */
+    private int normalizeRedisPort(int value) {
+        return value >= 0 && value <= 65535 ? value : 0;
     }
 
     private String normalizeSandboxImage(String raw) {
@@ -587,7 +585,7 @@ public class SystemConfigService {
             asc.put("stateStore", normalizeAgentscopeStateStore(aiAgentscopeStateStore));
             asc.put("stateStorePath", normalizeStateStorePath(aiAgentscopeStateStorePath));
             asc.put("redisHost", normalizeRedisHost(aiAgentscopeRedisHost));
-            asc.put("redisPort", normalizePort(aiAgentscopeRedisPort, 6379));
+            asc.put("redisPort", normalizeRedisPort(aiAgentscopeRedisPort));
             asc.put("redisDatabase", Math.max(0, aiAgentscopeRedisDatabase));
             asc.put("redisPassword", "");
             asc.put("sandbox", normalizeAgentscopeSandbox(aiAgentscopeSandbox));
@@ -615,7 +613,7 @@ public class SystemConfigService {
             asc.put("redisHost", host);
             changed = true;
         }
-        int port = normalizePort(asInt(asc.get("redisPort"), 6379), 6379);
+        int port = normalizeRedisPort(asInt(asc.get("redisPort"), 0));
         if (!Integer.valueOf(port).equals(asc.get("redisPort"))) {
             asc.put("redisPort", port);
             changed = true;

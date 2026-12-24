@@ -15,6 +15,14 @@ spring:
     console:
       enabled: true
       path: /h2-console
+  # 服务端共享 Redis（state-store=redis 时复用；不配置则启动时不连接 Redis）
+  data:
+    redis:
+      host: "${APM_REDIS_HOST:127.0.0.1}"
+      port: "${APM_REDIS_PORT:6379}"
+      database: "${APM_REDIS_DATABASE:0}"
+      password: "${APM_REDIS_PASSWORD:}"
+      timeout: 2s
 
 apm:
   receiver:
@@ -53,12 +61,12 @@ apm:
     engine: legacy
     # 仅 engine=agentscope 时生效；状态存储/沙箱只作为后端选择，不改变工具权限。
     agentscope:
-      stateStore: memory          # memory（默认，无落盘）| json-file（本地文件）
+      stateStore: memory          # memory（默认，无落盘）| json-file（本地文件）| redis（服务端共享 Redis）
       stateStorePath: ./data/agentscope/state   # 仅 json-file 使用
-      redisHost: 127.0.0.1        # 仅 redis 使用（当前构建未启用 redis，运行时回退 memory）
-      redisPort: 6379
+      redisHost: ""               # 留空使用 spring.data.redis（服务端共享 Redis）
+      redisPort: 0                # 0 使用 spring.data.redis
       redisDatabase: 0
-      redisPassword: "${APM_AGENTSCOPE_REDIS_PASSWORD:}"  # 密钥，禁止提交真实值
+      redisPassword: "${APM_AGENTSCOPE_REDIS_PASSWORD:}"  # 留空使用 spring.data.redis.password
       sandbox: none               # none（默认）| docker（仅 filesystem/workspace 隔离）
       sandboxImage: ubuntu:22.04  # 仅 docker 使用
     llm:

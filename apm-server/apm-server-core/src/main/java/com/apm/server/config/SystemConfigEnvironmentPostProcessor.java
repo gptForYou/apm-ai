@@ -21,9 +21,10 @@ import java.util.Map;
  * 这样系统设置页保存的 AI / 修复 / TTL / Arthas 配置在重启后真正生效，
  * 且 {@code @ConditionalOnProperty} 与 {@code @ConfigurationProperties} 也能读取到。
  * <p>
- * 密钥（ai.apiKey / fix.token）不写入 system-config.json，也不从 JSON 注入：
+ * 密钥（ai.apiKey / fix.token / ai.agentscope.redisPassword）不写入 system-config.json，也不从 JSON 注入：
  * 界面保存的密钥经 {@link SecretStore} AES-GCM 加密后保存在本地独立文件，
- * 环境变量（DASHSCOPE_API_KEY / APM_FIX_GIT_TOKEN）优先级更高。
+ * 环境变量（DASHSCOPE_API_KEY / APM_FIX_GIT_TOKEN / APM_AGENTSCOPE_REDIS_PASSWORD）优先级更高。
+ * ai.agentscope.redisHost/Port/Database 非空时覆盖服务端共享 spring.data.redis。
  */
 public class SystemConfigEnvironmentPostProcessor implements EnvironmentPostProcessor, Ordered {
 
@@ -71,6 +72,19 @@ public class SystemConfigEnvironmentPostProcessor implements EnvironmentPostProc
             putScalar(props, "apm.ai.agentscope.redisDatabase", agentscope.get("redisDatabase"));
             putScalar(props, "apm.ai.agentscope.sandbox", agentscope.get("sandbox"));
             putScalar(props, "apm.ai.agentscope.sandboxImage", agentscope.get("sandboxImage"));
+            // ai.agentscope.redis* 作为服务端共享 spring.data.redis 的可选覆盖；留空/0 使用共享配置
+            JsonNode redisHost = agentscope.get("redisHost");
+            if (redisHost != null && redisHost.isTextual() && notEmpty(redisHost.asText())) {
+                props.put("spring.data.redis.host", redisHost.asText());
+            }
+            JsonNode redisPort = agentscope.get("redisPort");
+            if (redisPort != null && redisPort.isNumber() && redisPort.asInt() > 0) {
+                props.put("spring.data.redis.port", String.valueOf(redisPort.asInt()));
+            }
+            JsonNode redisDatabase = agentscope.get("redisDatabase");
+            if (redisDatabase != null && redisDatabase.isNumber() && redisDatabase.asInt() > 0) {
+                props.put("spring.data.redis.database", String.valueOf(redisDatabase.asInt()));
+            }
             // apiKey 不读取 JSON：来自加密密钥文件或环境变量 / application.yml
             putScalar(props, "apm.ai.llm.model", ai.get("model"));
             putScalar(props, "apm.ai.llm.timeoutMs", ai.get("timeoutMs"));
@@ -147,8 +161,11 @@ public class SystemConfigEnvironmentPostProcessor implements EnvironmentPostProc
                 props.put("apm.fix.git.token", storedFixToken);
             }
             String storedRedisPassword = storedSecrets.get("ai.agentscope.redisPassword");
-            if (notEmpty(storedRedisPassword) && !hasEnv(environment, "APM_AGENTSCOPE_REDIS_PASSWORD")) {
+            if (notEmpty(storedRedisPassword)
+                    && !hasEnv(environment, "APM_AGENTSCOPE_REDIS_PASSWORD")
+                    && !hasEnv(environment, "APM_REDIS_PASSWORD")) {
                 props.put("apm.ai.agentscope.redisPassword", storedRedisPassword);
+                props.put("spring.data.redis.password", storedRedisPassword);
             }
 
             if (props.isEmpty()) {

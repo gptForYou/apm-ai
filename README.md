@@ -66,7 +66,7 @@ apm-ai 是一个轻量级分布式链路追踪与 APM 系统（含 AI 日志分�
 - **Server**：JDK 17+（开发环境可用 `D:\jdk17`）、Maven 3.6+
 - **Agent / `apm-common` / `apm-protocol` / demo-app**：保持 Java 8 兼容，使用 JDK 8 构建（均要求 `maven.compiler.source/target=1.8`）
 - **OpenSearch**：默认存储为 OpenSearch 2.x，默认地址 `http://127.0.0.1:9200`；可使用 `--apm.storage.type=h2` 零依赖启动
-- **Redis**：仅 demo-app 的 Redis 测试接口需要（默认端口 `6379`）
+- **Redis**：demo-app 的 Redis 测试接口与 AgentScope `state-store=redis`（复用服务端共享 `spring.data.redis`）共用（默认端口 `6379`）
 
 ### 1. 构建
 
@@ -192,7 +192,8 @@ apm.report_interval_ms=1000
 | 环境变量 | 用途 |
 | --- | --- |
 | `DASHSCOPE_API_KEY` | 对应 `apm.ai.llm.apiKey`（默认百炼模型密钥） |
-| `APM_AGENTSCOPE_REDIS_PASSWORD` | 对应 `apm.ai.agentscope.redisPassword`（仅 Phase 2 评估 Redis 状态存储时使用，当前版本不启用） |
+| `APM_AGENTSCOPE_REDIS_PASSWORD` | 覆盖 `apm.ai.agentscope.redisPassword`（AgentScope Redis 状态存储密码，留空使用 `spring.data.redis.password`） |
+| `APM_REDIS_HOST` / `APM_REDIS_PORT` / `APM_REDIS_DATABASE` / `APM_REDIS_PASSWORD` | 服务端共享 Redis 连接（`spring.data.redis.*`），AgentScope `state-store=redis` 复用该连接 |
 | `APM_FIX_GIT_TOKEN` | 对应 `apm.fix.git.token`（Git 仓库 Personal Access Token） |
 | `APM_FIX_REPO_URL` | 对应 `apm.fix.git.repo-url` |
 | `OPENSEARCH_URIS` | OpenSearch 地址列表，逗号分隔 |
@@ -210,7 +211,7 @@ apm.report_interval_ms=1000
 | 配置项 | 默认值 | 说明 |
 | --- | --- | --- |
 | `apm.ai.engine` | `legacy` | `legacy` / `agentscope`；非法值回退 `legacy` |
-| `apm.ai.agentscope.state-store` | `memory` | `memory`（无落盘）/ `json-file`（写 `state-store-path`）；`redis` 当前版本不启用，配置值回退 `memory` |
+| `apm.ai.agentscope.state-store` | `memory` | `memory`（无落盘）/ `json-file`（写 `state-store-path`）/ `redis`（复用服务端共享 `spring.data.redis`，不可用时回退 `memory`） |
 | `apm.ai.agentscope.state-store-path` | `./data/agentscope/state` | 仅 `json-file` 使用；不得指向源码/系统敏感目录，默认目录已加入 `.gitignore` |
 | `apm.ai.agentscope.sandbox` | `none` | `none` / `docker`；沙箱仅作为 filesystem/workspace 隔离后端，不开放 shell/文件写/Git 写 |
 | `apm.ai.agentscope.sandbox-image` | `ubuntu:22.04` | 仅 `docker` 使用，需宿主机 Docker CLI 可用；不可用时回退 legacy |
