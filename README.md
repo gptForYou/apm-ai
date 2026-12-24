@@ -278,7 +278,7 @@ npm run build    # 构建产物拷贝至 apm-server-core/src/main/resources/stat
 
 ## 文档索引
 
-- `docs/agentscope-java-integration-design.md`：AgentScope Java 集成评估、方案 C 技术栈升级实施与验证记录
+- `docs/agentscope-java-integration-design.md`：AgentScope Java 集成评估、方案 C 技术栈升级实施后的复评与验证记录
 - `Java日志AI分析_调研与APM规划.md`：AI 日志分析调研与 APM 规划
 - `AGENTS.md`：开发约定、端口/脚本与构建回归步骤
-- 提交历史与远程仓库：`https://gitee.com/willdas/apm-ai.git`
+- 提交历史与远程仓库：`https://gitee.com/willdas/apm-ai.git`、`https://github.com/gptForYou/apm-ai.git`

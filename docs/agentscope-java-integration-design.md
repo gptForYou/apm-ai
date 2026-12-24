@@ -1,10 +1,10 @@
-# AgentScope Java 集成到 apm-ai 的设计与评估
+# AgentScope Java 集成到 apm-ai 的设计与评估（方案 C 实施后复评）
 
 > 项目品牌名：`apm-ai`（技术坐标保持 `apm-*`、包名 `com.apm.*`、配置前缀 `apm.*` 不变）。
 >
-> 日期：2026-12-24
+> 日期：2026-12-24（方案 C 第一版技术栈升级完成后的复评）
 >
-> 状态：最初为设计评估文档；现已按**方案 C** 完成第一版技术栈升级（Server 升级到 JDK 17 + Spring Boot 4.0.3 + Jackson 3 + MyBatis-Plus Boot4 starter，Agent 保持 JDK 8 兼容），AgentScope 2.0.5 依赖尚未引入。实施与验证状态见“零、实施状态记录”。
+> 状态：前次评估基于升级前的 Spring Boot 2.7.18 + Java 11 基线，结论为“不能直接内嵌 AgentScope，优先 sidecar”。当前 Server 已完成 JDK 17 + Spring Boot 4.0.3 + Jackson 3 + MyBatis-Plus Boot4 升级并验证，**原前提已改变，本版按当前代码重新评估**：AgentScope 2.0.5 仍尚未引入；旧评估内容见文末附录。
 >
 > 标记约定：
 > - **已确认**：来自当前仓库代码、Maven Central POM/元数据或 AgentScope 官方文档/源码的直接事实。
@@ -12,66 +12,139 @@
 
 ---
 
-## 零、实施状态记录（2026-12-24，方案 C 第一版）
+## 零、复评结论摘要（先看这里）
 
-### 已实现（已提交）
+### 0.1 当前已经解决了原评估中的升级前置阻塞
 
-- **POM / 构建**：根 POM 移除 Boot BOM 与全局 SLF4J，`maven.compiler.source/target` 统一为 1.8；Boot 4.0.3 BOM 下沉到 `apm-server/pom.xml` 与 `apm-all-in-one/pom.xml`；Server 模块统一 Java 17；`storage-opensearch` 纳入默认 reactor；`storage-spi` 改用 `mybatis-plus-spring-boot4-starter:3.5.15` + `mybatis-plus-jsqlparser`；`storage-h2` 增加 `spring-boot-h2console`；`apm-agent` 显式声明 SLF4J 1.7.36 与 Logback 1.2.12；`apm-agent-core` 移除 `tools.jar` 系统依赖。
-- **Boot 4 注册迁移**：`javax.annotation.*` → `jakarta.annotation.*`（5 个文件）；`SystemConfigEnvironmentPostProcessor` 迁到 `org.springframework.boot.EnvironmentPostProcessor` 并更新 `spring.factories` key；`AiConfig` 改为 `@AutoConfiguration` 并迁移到 `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`。
-- **Jackson 3 迁移**：Server 源码 14 个文件 Jackson 2 import → Jackson 3（`tools.jackson.*`），保留 `com.fasterxml.jackson.annotation.JsonIgnore`；修复 `JsonNode.fieldNames()` → `propertyNames()`、`fields()` → `properties().iterator()`。
-- **脚本与文档**：`start-server.cmd` 改为 JDK 17 启动并使用 `apm-all-in-one/target` 产物，`start-server.cmd` / `start-demo-app.cmd` 路径统一为 `E:\other\apm-ai`；`AGENTS.md`、`README.md` 同步 JDK 17 / JDK 8 构建运行要求、技术栈、配置与密钥管理规定。
-- **安全清理**：从 Git 历史与代码树移除 `system-config.json`、`apm-logs.sql` 以及历史配置中的 LLM API Key 与数据库口令；`system-config.json` 等本地运行配置/密钥文件加入 `.gitignore`，仅保留本地未跟踪副本；仓库远程更新为 `https://gitee.com/willdas/apm-ai.git`。
+原评估认为 AgentScope 2.0.5 的硬前提是 **JDK 17 + Spring Boot 4.0.x**，而旧 Server 是 Boot 2.7.18 / Java 11，因此不能内嵌。当前改造已完成：
 
-### 已验证
+| 项目 | 当前状态（已确认） | 证据 |
+| --- | --- | --- |
+| Server JDK | JDK 17 编译/运行 | `apm-server/pom.xml:18-19`、`apm-all-in-one/pom.xml:18-19` |
+| Spring Boot | 4.0.3 BOM 下沉到 Server 与 All-in-One | `apm-server/pom.xml:24-28`、`apm-all-in-one/pom.xml:24-28` |
+| 根 POM 与 Java 8 边界 | 根 POM 保持 Java 8；Agent / `apm-common` / `apm-protocol` / demo-app 保持 Java 8 | `pom.xml:23-25`、`demo-app/pom.xml:21` |
+| JSON | Server 业务代码已迁移 Jackson 3（`tools.jackson.*`），仅保留 `com.fasterxml.jackson.annotation` 注解 | Server 源码扫描 |
+| MyBatis-Plus | `mybatis-plus-spring-boot4-starter:3.5.15` + `mybatis-plus-jsqlparser` | `pom.xml:39,125-134`、`storage-spi/pom.xml:24-30` |
+| 存储默认值 | 默认 `apm.storage.type=opensearch`；H2/MySQL 可切换，H2 Console 独立模块已引入 | `application.yml:23`、`storage-h2/pom.xml:29-35` |
+| Boot 4 注册机制 | `SystemConfigEnvironmentPostProcessor` 已改为 `org.springframework.boot.EnvironmentPostProcessor`；`AiConfig` 已注册到 `AutoConfiguration.imports` | `apm-server-core/src/main/resources/META-INF/spring.factories`、`apm-server-ai/src/main/resources/META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` |
+| 构建/启动验证 | Server JDK 17（12 模块）、Agent JDK 8（16 模块）、demo-app JDK 8 构建成功；OpenSearch/H2 启动、gRPC 上报、AI 分析/查询/缓存/Token 统计、H2 Console 已验证 | 见第五章“已完成（当前改造已验证）” |
 
-- Server JDK 17 全量构建成功（12 模块）：`JAVA_HOME=D:\jdk17 mvn -pl apm-all-in-one -am clean package -DskipTests`。
-- Agent JDK 8 独立构建成功（16 模块）：`JAVA_HOME=D:\jdk mvn -pl apm-agent/apm-agent-all -am clean package -DskipTests`。
-- demo-app JDK 8 构建成功：`JAVA_HOME=D:\jdk mvn -f demo-app/pom.xml package -DskipTests`。
-- Spring Boot 4.0.3 启动成功（JDK 17.0.14，Tomcat 11，HTTP `:52599` + gRPC `:5299`）；`SystemConfigEnvironmentPostProcessor` 成功加载 `system-config.json`，`/api/config` 返回已脱敏 apiKey（`****`）。
-- AI 自动配置生效：`/api/ai/test`、`/api/ai/analyze`（只读 AnalysisAgent + 结果缓存命中 `cached=true`、命中时 Token 为 0）、`/api/ai/query`、`/api/ai/token-stats` 正常。
-- 默认 OpenSearch 存储：demo-app（JDK 8 + Agent）gRPC 上报成功，`/api/traces`、`/api/traces/{id}`、`/api/logs`、`/api/metrics`、`/api/topology` 返回 200 且有数据；Redis `setget` 正常；`/h2-console/` 返回 200。
-- H2 模式（`--apm.storage.type=h2`）启动成功，`/api/traces`、`/api/logs`、`/api/ai/token-stats`、`/h2-console/` 返回 200（空库）。
+**结论变化**：现在已具备直接内嵌 AgentScope 的运行时前提；**Sidecar 不再是首选路线，而是作为 Protobuf 冲突或依赖体积无法接受的兜底方案**。
 
-### 未启用 / 未验证
+### 0.2 剩余关键风险排序（改造后）
 
-- **未引入 AgentScope 2.0.5 依赖**，AgentScope 业务接入未开始；`protobuf 4.29.3` 与 `gRPC 1.58 / protoc 3.24.4` 冲突尚未实测验证。
-- MySQL 存储模式、`system-config.json` PUT 保存并重启生效、`/api/ai/fix/*` 修复链路、UI 全页面人工走查未回归。
-- 仓库仍无自动化测试（无 `*Test.java`）。
+1. **Protobuf 4.29.3 vs 3.24.4 + gRPC 1.58.0 / protoc 3.24.4（最大风险，未验证）**
+   - `pom.xml:32` 固定 `protobuf-java:3.24.4`；`pom.xml:31` 为 `grpc 1.58.0`；`apm-protocol` 由 protoc 3.24.4 生成。
+   - AgentScope 2.0.5 依赖 `protobuf-java:4.29.3`。
+   - 若直接加依赖，根/Server 的依赖管理会把 AgentScope 的 Protobuf 传递依赖压到 3.24.4（或反之升级全局导致 gRPC 1.58 风险）。必须先做 Phase 0 实测，并注意 Agent 也依赖 gRPC/protobuf 且必须保持 Java 8。
+2. **依赖体积与审计（中高风险）**
+   - 仅 `agentscope-core:2.0.5` 就会带入 OkHttp/Kotlin、MCP SDK、K8s client、Aliyun OSS、Jedis、SQLite JDBC、tree-sitter、OpenTelemetry 等大量传递依赖，`apm-all-in-one` fat jar 会明显膨胀，需要评估排除不用的模块并做许可证审计。
+3. **Jackson 2/3 共存与版本覆盖（中风险）**
+   - 当前 Server 业务代码使用 Jackson 3；OpenSearch 客户端使用 Jackson 2；AgentScope 使用 Jackson 2.21.1，而 Boot 4.0.3 BOM 管理 Jackson 2 BOM 2.20.2。引入 AgentScope 时需显式锁定到 2.21.1 并回归 OpenSearch 读写/查询。
+4. **模型能力与扩展参数兼容性（中风险，未验证）**
+   - AgentScope `OpenAIChatModel` 对当前 OpenAI 兼容端点的原生 tool calling、usage 字段以及 `topK/seed/extraBody/stop` 等扩展参数支持度未知；当前自研 `LlmClient` 已支持这些参数（`LlmClient.java:79-101`）。
+5. **手工回归成本（中风险）**
+   - 仓库仍无 `*Test.java` 自动化测试；引入 AgentScope 后需要手工回归 AI 分析/查询、Token 统计、UI 字段、降级开关和 gRPC/存储。
+6. **starter 自动配置版本差异（中低风险）**
+   - `agentscope-spring-boot-starter:2.0.5` 基于 Spring Boot 4.0.1；当前为 4.0.3。理论上 patch 兼容，但自动配置可能和现有 `AiConfig` 产生重复 Bean。**建议优先只用 `agentscope-core` + `agentscope-extensions-model-openai` 手动建 Bean，不先引入 starter**。
+
+### 0.3 推荐路线：在已完成升级的基础上继续方案 C，直接内嵌
+
+| 路线 | 改造后评估 | 建议 |
+| --- | --- | --- |
+| **C-1（推荐）：内嵌 `agentscope-core` + `agentscope-extensions-model-openai`**，在 `AiConfig` 手动装配模型/Agent Bean，不继承 Boot starter | 运行时前提已满足；保留现有 `AiProperties`、密钥优先级、阶段开关；依赖风险仍集中在 Protobuf/体积 | **首选**。先做 Phase 0 依赖验证，再接入只读分析 |
+| C-2：内嵌 `agentscope-spring-boot-starter:2.0.5` | 可用，但多一层 Boot 4.0.1 自动配置依赖，且与现有 `AiConfig` 的自动配置/Bean 所有权需要协调 | 仅当 Phase 0 证明 starter 简化收益明显且无 Bean 冲突时再选 |
+| A：独立 sidecar 运行时（JDK 17，不继承 Server Boot BOM） | 天然隔离 Protobuf/Jackson/Kotlin 依赖；代价是多进程、内部 HTTP + 工具回调、并发/超时/降级设计 | **降级兜底**：若 Phase 0 无法在 1–2 人日内解决 Protobuf 与 gRPC 共存，或 fat jar 体积/许可不可接受，再退回 A |
+
+**核心策略不变**：
+- `ai.autonomy.stage` 仍是唯一自动化总开关（`SystemConfigEnvironmentPostProcessor.java:54-115`）；新增引擎开关用运维配置 `apm.ai.engine=legacy|agentscope`（默认 `legacy`），不放进系统设置 UI，避免与阶段模型冲突。
+- 保留现有 `LlmClient` + `AnalysisAgent` 作为降级实现；AgentScope 接入通过 `AiEngine` 抽象逐步替换，失败可回退。
+- 密钥继续以 `system-config.secrets.json`（AES-GCM）+ 环境变量（`DASHSCOPE_API_KEY`、`APM_FIX_GIT_TOKEN`）为唯一来源，不引入 `ModelRegistry` 环境变量自动发现，避免破坏“环境变量/系统属性 > system-config.json > application.yml”的优先级（`SystemConfigService.java:35-36,498-503,637`）。
+- `apm.fix` 执行链仍是 `FixPipeline`；AgentScope 只负责生成提案/代码检索，不允许直接执行 shell 或推送。
+
+### 0.4 改造后剩余工作量估算（1 名熟悉本仓库的开发者）
+
+| 阶段 | 内容 | 估算 | 说明 |
+| --- | --- | --- | --- |
+| Phase 0 | 依赖验证 spike：加依赖、`dependency:tree`、Protobuf/gRPC 共存、starter/核心 Bean、模型 tool calling/usage/参数实测 | **1–2 人日**（若需升级 gRPC/protoc/protobuf 并回归，再 **+1–3 人日**） | 可在独立分支/可选模块进行，不直接合并到主链 |
+| Phase 1 | 只读分析内嵌：`AiEngine` 抽象、`AgentScopeEngine`、只读工具适配、Token 映射、缓存与失败降级 | **2–4 人日** + 回归 **1–2 人日** | 建议先上线的最小范围；保留 Legacy 回退 |
+| Phase 2 | 对话查询与会话状态（`AgentStateStore`：Redis/JSON） | 2–4 人日 | 注意用户/会话隔离，禁止 GLOBAL 共享 |
+| Phase 3 | 修复 Agent（提案生成，仍走 `FixPipeline`） | 3–5 人日 | 受 `ai.autonomy.stage` 门禁约束 |
+| Phase 4 | 生产加固（状态持久化、可观测性、Durable、审计等） | 另计 | 视运行需求决定 |
+
+> 说明：原方案 C 的“技术栈升级（8–15 人日）”已完成，不再重复计入。上表是**升级后引入 AgentScope 业务接入**的剩余估算；Phase 0–1 最小只读能力约 **4–8 人日**（另加 Protobuf 升级潜在 1–3 人日）。仓库无自动化测试，回归成本不可忽略。
 
 ---
 
-## 一、结论摘要
+## 一、当前 APM 现状与集成点（改造后）
 
-### 1. AgentScope Java 2.0.5 可以直接补强当前自研 Agent 能力
+### 1.1 构建与运行基线
 
-当前 APM 的 AI 能力由自研 `LlmClient` + `AnalysisAgent`（文本 JSON 模拟工具调用）实现，缺口是原生 tool calling、会话状态、持久化、工具权限、沙箱、长任务恢复等。AgentScope Java 2.0.5 提供了：
+| 位置 | 当前事实（已确认） |
+| --- | --- |
+| `pom.xml:15-19` | 根 reactor：`apm-protocol`、`apm-common`、`apm-agent`、`apm-server`、`apm-all-in-one` |
+| `pom.xml:23-25` | 根 `java.version=1.8`、`maven.compiler.source/target=1.8`，供 `apm-common` / `apm-protocol` / Agent / demo-app 使用 |
+| `pom.xml:30-32` | `spring-boot.version=4.0.3`、`grpc.version=1.58.0`、`protobuf.version=3.24.4` |
+| `pom.xml:39` | `mybatis-plus.version=3.5.15` |
+| `pom.xml:125-148` | 依赖管理使用 `mybatis-plus-spring-boot4-starter` / `mybatis-plus-jsqlparser`，并固定 `protobuf-java` 为 `${protobuf.version}` |
+| `apm-server/pom.xml:18-28` | Server 模块编译目标 Java 17，导入 Spring Boot 4.0.3 BOM；模块包含 `storage-spi`、`storage-h2`、`storage-mysql`、`storage-opensearch`、`apm-server-core`、`apm-server-ai`、`apm-server-fix` |
+| `apm-all-in-one/pom.xml:18-28` | All-in-One 编译目标 Java 17，导入 Boot 4.0.3 BOM，依赖 `apm-server-core` 并由 Boot Maven Plugin repackage |
+| `apm-agent/pom.xml:33-38` | Agent 显式使用 SLF4J `1.7.36`（Java 8 兼容）；日志实现由 `apm-agent-all` shade 重定位 |
+| `apm-server/apm-server-storage/storage-opensearch/pom.xml` | OpenSearch Java Client 2.10.0 + `jakarta.json-api:2.1.3` + `parsson:1.1.6`；默认纳入 Server reactor |
+| `apm-server/apm-server-storage/storage-h2/pom.xml:29-35` | 引入 `spring-boot-h2console`，支持 `/h2-console` |
+| `start-server.cmd` | JDK 17 启动 `apm-all-in-one/target/apm-all-in-one-1.0.0-SNAPSHOT.jar` |
+| `start-demo-app.cmd` | Java 8 挂载 Agent 启动 demo-app |
 
-- `ReActAgent` / `HarnessAgent`：标准 ReAct 工具调用循环、工作区、记忆、子 Agent、MCP、技能；
-- `AgentTool` / `ToolBase` / `Toolkit`：JSON Schema 工具定义、只读/并发安全标记、权限检查；
-- 无状态引擎 + `AgentStateStore`（内存/JSON 文件/Redis/MySQL/OSS）与 `DistributedStore`；
-- `ChatUsage`、`ModelCallEndEvent`：可采集每次模型调用的 Token；
-- 沙箱（如 `DockerFilesystemSpec`）、Durable 长任务恢复（可选）。
+**边界（必须保持）**：`apm-protocol`、`apm-common`、`apm-agent`、`demo-app` 必须保持 Java 8 字节码/运行兼容；Server 模块为 Java 17。AgentScope 依赖**只能加入 `apm-server-ai`（或 `apm-server-fix` 等 Server 侧模块）**，不得加入根 `<dependencies>`、`apm-common` 或 `apm-protocol`，避免污染 Agent 的 Java 8 classpath。
 
-### 2. 不能把 AgentScope 2.0.5 直接塞进当前 APM Server
+### 1.2 AI 模块现状（集成 AgentScope 的落点）
 
-- AgentScope Java 2.0.5 要求 **JDK 17+**。
-- 其 `agentscope-spring-boot-starter:2.0.5` 的 POM 直接依赖 **Spring Boot 4.0.1**（`spring-boot-autoconfigure`、`spring-boot-configuration-processor`）——**已确认**。
-- 当前 APM 根 POM 是 **Spring Boot 2.7.18**（`pom.xml:29`），根模块源码目标 **Java 8**（`pom.xml:23-25`），`apm-server-ai` / `apm-all-in-one` 源码目标 **Java 11**（`apm-server/apm-server-ai/pom.xml:39-40`、`apm-all-in-one/pom.xml:25-26`）。
-- 即使不用 starter，只引 `agentscope-core:2.0.5`，也会与当前 Boot 2.7 BOM 管理的 Jackson 2.13.x / Reactor 3.4.x / SLF4J 1.7.36 / Logback 1.2.12 / SnakeYAML 1.x 冲突。
+- `apm-server/apm-server-ai/src/main/java/com/apm/server/ai/LlmClient.java`
+  - 自研 OpenAI 兼容 HTTP 客户端（`java.net.http.HttpClient`），支持 `top_p/top_k/frequency_penalty/presence_penalty/stop/seed/extraBody` 等扩展参数（`LlmClient.java:79-101`），`chatWithUsage(...)` 返回 `ChatResult` 与 `TokenUsage`。
+- `apm-server/apm-server-ai/src/main/java/com/apm/server/ai/agent/AnalysisAgent.java`
+  - 自研多轮只读分析 Agent，文本 JSON 协议模拟工具调用（`AnalysisAgent.java:37-176`）；步数与单轮工具调用上限由 `ApSettings` 控制（`maxSteps`、`maxToolCallsPerStep`、`maxToolResultChars`），工具来自 `ReadOnlyTools`（`AnalysisAgent.java:67-80`）。
+- `apm-server/apm-server-ai/src/main/java/com/apm/server/ai/LogAnalyzer.java`
+  - 异常日志聚合分析入口、结果缓存、Token 记录。
+- `apm-server/apm-server-ai/src/main/java/com/apm/server/ai/ConversationQueryEngine.java`
+  - 对话查询引擎，带缓存与 Token 记录。
+- `apm-server/apm-server-ai/src/main/java/com/apm/server/ai/AiTokenUsageService.java`
+  - 内存 Token 统计（最多 500 条明细 + 聚合），按 `analysis`/`query`/`fix` 记录，缓存命中记 0 Token 且 `cacheHit=true`（`AiTokenUsageService.java:53-91`）。
+- `apm-server/apm-server-ai/src/main/java/com/apm/server/ai/AiController.java`
+  - `/api/ai/analyze`、`/api/ai/query`、`/api/ai/test`、`/api/ai/token-stats`（`AiController.java:21-132`）。
+- `apm-server/apm-server-ai/src/main/java/com/apm/server/ai/AiConfig.java`
+  - 当前 `@AutoConfiguration`（`AiConfig.java:16-19`），在 `apm.ai.enabled=true` 时装配 `LlmClient`、`AiResultCache`、`AiTokenUsageService`、`AnalysisAgent`、`LogAnalyzer`、`ConversationQueryEngine`；通过 `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` 注册。
+- `apm-server/apm-server-fix/src/main/java/com/apm/server/fix/CodeAgentService.java`
+  - 单次 LLM 生成修复补丁提案，调用 `LlmClient.chatWithUsage` 并记录 `fix` Token（`CodeAgentService.java:122-125`）。
+- `apm-server/apm-server-fix/src/main/java/com/apm/server/fix/FixController.java`
+  - `@ConditionalOnProperty(prefix = "apm.fix", name = "enabled", havingValue = "true")`（`FixController.java:24`）；在 `auto-fix`/`autonomous` 阶段自动提交修复流水线（`FixController.java:133-146,287-290`）。
+- `apm-server/apm-server-fix/src/main/java/com/apm/server/fix/FixPipeline.java`
+  - 分支创建、补丁应用（路径越界校验、唯一匹配）、编译门禁、commit/push。
 
-### 3. 推荐路线
+### 1.3 配置、密钥与阶段控制
 
-| 路线 | 内容 | 估算工作量 | 建议 |
-|---|---|---|---|
-| **A. 同仓库独立 sidecar 运行时（推荐）** | 新增独立 JDK 17 模块 `apm-agentscope-runtime`（`agentscope-core` + OpenAI 模型扩展，不用 Boot starter），Server 保持 Spring Boot 2.7.18，通过本机 HTTP 内部接口 + 工具回调桥接入；保留 `LlmClient`/`AnalysisAgent` 作为降级 | Phase 0 验证 1–3 人日；Phase 1 只读分析约 3–5 人日；后续阶段另计 | **只在当前目标是把 AgentScope 接入 APM 时选 A**，风险和改动面最小，不需要先升级 Boot 4 |
-| **B. 仅把 Server 基线升到 JDK 17（保持 Boot 2.7.18）** | Server 模块编译/运行基线统一 JDK 17，不动 Spring Boot | **约 2–4 人日** | 可作为独立治理项先做，但**不能**让 AgentScope 直接内嵌（Boot 2.7 依赖冲突仍在） |
-| **C. Server 技术栈对齐 AgentScope（JDK 17 + Spring Boot 4.0.x）** | 升级到 Boot 4.0.x + MyBatis-Plus Boot 4 starter + Jackson 3（或兼容层），解决依赖收敛后可直接内嵌 `agentscope-spring-boot-starter:2.0.5` | **约 8–15 人日（2–3 周）可信回归**；不含 AgentScope 业务接入本身 | 若团队本来就要把 Server 升到 Boot 4/JDK 17，可按此路线，一劳永逸移除 sidecar 进程边界；否则投入产出比不如 A |
+- `SystemConfigEnvironmentPostProcessor`（`apm-server/apm-server-core/src/main/java/com/apm/server/config/SystemConfigEnvironmentPostProcessor.java:28-140`）在启动早期把 `system-config.json` 注入 Spring Environment，并按 `ai.autonomy.stage` 同步：
+  - `apm.ai.enabled`（`off` 以外为 true）
+  - `apm.ai.analysis.agent.enabled`（同上）
+  - `apm.fix.enabled`（`confirm-fix` / `auto-fix` / `autonomous` 为 true）
+- 阶段：`off` / `readonly` / `confirm-fix` / `auto-fix` / `autonomous`（`SystemConfigService.java:322-332`）；当前默认 `apm.fix.enabled=false`（`application.yml:87`），修复接口未启用。
+- 密钥：`ai.apiKey` / `fix.token` 通过 `SecretStore` 以 AES-256-GCM 加密保存到 `system-config.secrets.json` + `system-config.secrets.key`（`SecretStore.java:31-110`）；环境变量 `DASHSCOPE_API_KEY` / `APM_FIX_GIT_TOKEN` 优先级更高（`SystemConfigService.java:498-503,637`）。
+- `system-config.json`、`*.secrets.json`、`*.secrets.key` 已在 `.gitignore` 中忽略；禁止提交任何密钥。
+- 当前仓库未包含本地运行配置（`system-config.json` 为本地忽略文件），因此文档不再记录具体端点/模型值；测试应使用当前系统设置或环境变量注入的 OpenAI 兼容端点和模型。
 
-结论：**“让 Server 与 AgentScope 保持一致”的工作量不是“JDK 17 的 2–4 人日”，而是“JDK 17 + Spring Boot 2.7 → 4.0.x + Jackson/MyBatis/H2/gRPC 依赖收敛 + 全量回归”的 8–15 人日（约 2–3 周）**，且还不包含 AgentScope 接入 APM 业务逻辑本身的开发。
+### 1.4 已完成并验证的 Boot 4 迁移（不需要重复做）
+
+- `javax.annotation.*` → `jakarta.annotation.*`（Server 相关 5 个文件）。
+- `SystemConfigEnvironmentPostProcessor` 接口包名与 `spring.factories` key 已迁移到 Boot 4。
+- `AiConfig` 已从旧 `spring.factories` 自动配置迁移到 `AutoConfiguration.imports`。
+- Server 业务代码 Jackson 3 迁移（14 个文件），保留 `com.fasterxml.jackson.annotation.JsonIgnore`；`TokenUsage.java:3` 仅此注解。
+- 已回归：Server JDK 17 构建/启动、OpenSearch 默认存储、H2 模式、gRPC 上报、Redis、拓扑/指标/日志查询、AI 分析与 Token 统计、`/h2-console/`。
+- 未回归项：MySQL 存储、修复链路（阶段未启用）、系统配置 PUT 保存并重启生效、浏览器 UI 全页面人工走查。
 
 ---
 
-## 二、AgentScope Java 2.0.5 关键事实（已确认）
+## 二、AgentScope Java 2.0.5 关键事实（已确认，沿用升级前 Maven Central 核对）
+
+> 以下 AgentScope 版本与依赖事实沿用升级前的 POM/元数据核对结果，本轮未重新抓取 Maven Central；当前仓库版本以第一章和 POM 为准。
 
 ### 2.1 运行要求与模块
 
@@ -83,33 +156,28 @@
   - `io.agentscope:agentscope-extensions-model-openai:2.0.5`
   - 扩展：`agentscope-extensions-redis`、`agentscope-extensions-mysql`、`agentscope-extensions-sandbox`、`agentscope-durable*` 等
 
-### 2.2 核心依赖（Maven Central POM 核对）
+### 2.2 核心依赖与当前 APM 的关系
 
-`agentscope-core:2.0.5` 的关键直接依赖：
-
-| 依赖 | AgentScope 声明版本 | 与 Boot 4.0.3 / 当前 APM 的关系 |
-|---|---|---|
-| `io.projectreactor:reactor-core` | 3.8.2 | Boot 4.0.3 管理 Reactor 3.8.3，patch 兼容 |
-| `com.fasterxml.jackson.core:jackson-databind` | **2.21.1** | Boot 4.0.3 的 Jackson 2 BOM 为 **2.20.2**，需覆盖版本或验证兼容 |
-| `com.fasterxml.jackson.core:jackson-annotations` | 2.21 | 同上 |
-| `com.fasterxml.jackson.datatype:jackson-datatype-jsr310` | 2.21.1 | 同上 |
-| `com.fasterxml.jackson.dataformat:jackson-dataformat-yaml` | 2.21.1 | 同上 |
-| `org.slf4j:slf4j-api` | 2.0.17 | Boot 4.0.3 相同版本 |
-| `org.yaml:snakeyaml` | 2.6 | Boot 4.0.3 管理 2.5，需覆盖或验证 |
-| `com.squareup.okhttp3:okhttp` / `okhttp-jvm` | 5.3.2 | 会带入 Kotlin 运行时；APM 当前无冲突 |
-| `com.google.protobuf:protobuf-java` | **4.29.3** | 当前 APM 根 POM 固定 **3.24.4**，gRPC 1.58.0 + protoc 3.24.4，**重点冲突/风险项** |
+| 依赖 | AgentScope 2.0.5 声明版本 | 当前 APM 状态与风险 |
+| --- | --- | --- |
+| `io.projectreactor:reactor-core` | 3.8.2 | Boot 4.0.3 管理 3.8.3，patch 兼容；以 Boot BOM 为准 |
+| `com.fasterxml.jackson.core:jackson-databind` / annotations / jsr310 / yaml | 2.21.1 / 2.21 等 | Boot 4.0.3 的 Jackson 2 BOM 为 2.20.2；需覆盖到 2.21.1 并回归 OpenSearch（Jackson 2）与 Jackson 3 业务代码 |
+| `org.slf4j:slf4j-api` | 2.0.17 | Boot 4.0.3 管理 2.0.17；Agent 仍独立固定 1.7.36，二者不共 classpath |
+| `org.yaml:snakeyaml` | 2.6 | Boot 4.0.3 管理 2.5；需覆盖或验证（低风险） |
+| `com.google.protobuf:protobuf-java` | **4.29.3** | **与当前固定 3.24.4 + gRPC 1.58.0 + protoc 3.24.4 冲突（高风险）** |
+| `com.squareup.okhttp3:okhttp` / `okhttp-jvm` | 5.3.2 | 带入 Kotlin 运行时；当前 Server 无冲突，但增大 fat jar |
 | `io.modelcontextprotocol.sdk:mcp` | 0.17.2 | 体积/许可/依赖需检查 |
-| `org.xerial:sqlite-jdbc` | 3.47.1.0 | 额外本地库 |
-| `redis.clients:jedis` | 7.4.1 | 额外客户端 |
-| `com.aliyun.oss:aliyun-sdk-oss` | 3.18.5 | 体积较大 |
-| `io.fabric8:kubernetes-client` | 7.8.0 | 体积较大 |
-| `io.opentelemetry:opentelemetry-api` | 1.61.0 | 可观测 |
+| `org.xerial:sqlite-jdbc` | 3.47.1.0 | 额外本地库依赖 |
+| `redis.clients:jedis` | 7.4.1 | 额外客户端；与 demo-app 无关（demo-app 使用自身 Jedis） |
+| `com.aliyun.oss:aliyun-sdk-oss` | 3.18.5 | 体积较大，需评估是否可排除未使用路径 |
+| `io.fabric8:kubernetes-client` | 7.8.0 | 体积较大，需评估是否可排除未使用路径 |
+| `io.opentelemetry:opentelemetry-api` | 1.61.0 | 可观测 API，注意版本冲突 |
 | `com.networknt:json-schema-validator` | 2.0.0 | 工具 schema 校验 |
 | `com.github.victools:jsonschema-generator` / `-module-jackson` | 4.38.0 | 工具 schema 生成 |
 | `io.github.bonede:tree-sitter` / `tree-sitter-bash` | 0.24.4 / 0.23.3 | Harness/代码分析用 |
 | `org.apache.commons:commons-compress` | 1.27.1 | 解压/归档 |
 
-`agentscope-spring-boot-starter:2.0.5` 的直接依赖：
+`agentscope-spring-boot-starter:2.0.5` 直接依赖：
 
 - `io.agentscope:agentscope-core:2.0.5`
 - `org.springframework.boot:spring-boot-autoconfigure:4.0.1`
@@ -117,7 +185,7 @@
 
 `agentscope-extensions-model-openai:2.0.5` 关键依赖：`agentscope-core:2.0.5`、`jackson-databind:2.21.1`、`reactor-core:3.8.2`。
 
-### 2.3 Agent 能力要点
+### 2.3 Agent 能力要点（与集成设计相关）
 
 - **无状态引擎**：Agent 实例持有不可变配置，每个会话状态通过 `AgentStateStore` 按 `(userId, sessionId)` 存取；同会话串行、不同会话并行。
 - **状态存储**：`InMemoryAgentStateStore`、`JsonFileAgentStateStore`、`RedisAgentStateStore`（`agentscope-extensions-redis`）、`MysqlAgentStateStore`（`agentscope-extensions-mysql`）、`OssAgentStateStore`；`DistributedStore` 统一注入 state store / base store / snapshot / execution guard。
@@ -125,309 +193,217 @@
 - **模型与 Token**：
   - `ChatResponse.getUsage()` 返回 `io.agentscope.core.model.ChatUsage`，字段：`inputTokens`、`outputTokens`、`cachedTokens`、`cacheCreationTokens`、`reasoningTokens`、`toolUsePromptTokens`、`time`；**没有 totalTokens**。
   - 每次模型调用可通过 `ModelCallEndEvent.getUsage()` 监听采集，多轮 ReAct 需要累加。
-- **Harness 记忆/压缩**：Flush、Consolidation、Compaction 会产生**额外 LLM 调用**，Flush/offload 默认异步；若不关闭/不纳入统计，会导致 Token 漏报。Phase 1 建议不启用这些能力。
-- **模型扩展**：OpenAI 兼容端点使用 `agentscope-extensions-model-openai` 的 `OpenAIChatModel.builder().apiKey(...).modelName(...)`；对 `topK`、`seed`、`extraBody`、`stop` 等当前 APM 扩展参数的支持度**未验证**。
+- **Harness 记忆/压缩**：Flush、Consolidation、Compaction 会产生额外 LLM 调用，Flush/offload 默认异步；Phase 1 不启用这些能力，若后续启用必须纳入 Token 统计或显式关闭。
+- **模型扩展**：OpenAI 兼容端点使用 `agentscope-extensions-model-openai` 的 `OpenAIChatModel.builder().apiKey(...).modelName(...)`；对 `topK`、`seed`、`extraBody`、`stop` 的支持度未验证。
 
 ---
 
-## 三、升级前 APM 现状与集成点（已确认，历史快照）
+## 三、兼容性评估（按当前基线重写）
 
-> 本节记录方案 C 实施前的仓库状态（Spring Boot 2.7.18 / Java 11），用于说明升级动因；升级后的实际实现与验证见“零、实施状态记录”。
+### 3.1 已消除的旧阻塞
 
-### 3.1 构建与运行基线
+- 原评估第 4.1 节的 Boot 2.7 / Java 11 / Jackson 2 默认 / SLF4J 1.7 / Logback 1.2 冲突已通过 Server 技术栈升级解决。
+- 原方案 B（仅升 JDK 17）已作为方案 C 的第一步完成，不再作为独立路线。
+- 原 `EnvironmentPostProcessor` / `AutoConfiguration.imports` / H2 Console 迁移工作已完成并验证。
+- 原 `storage-opensearch` 需要 `-Dapm.opensearch` profile 隔离的问题已解决，现为默认 Server 模块且默认存储为 OpenSearch。
 
-| 位置 | 事实 |
-|---|---|
-| `pom.xml:15-19` | 根 reactor 模块：`apm-protocol`、`apm-common`、`apm-agent`、`apm-server`、`apm-all-in-one` |
-| `pom.xml:23-25` | `java.version=1.8`、`maven.compiler.source/target=1.8` |
-| `pom.xml:29` | `spring-boot.version=2.7.18`，通过 `spring-boot-dependencies` BOM 统一管理 |
-| `pom.xml:31` | `protobuf.version=3.24.4` |
-| `pom.xml:38` | `mybatis-plus.version=3.5.3.2` |
-| `pom.xml:46-47` | `slf4j.version=1.7.36`、`logback.version=1.2.12` |
-| `pom.xml:135` | 依赖管理仍为 `mybatis-plus-boot-starter` |
-| `pom.xml:149` | 依赖管理显式固定 `protobuf-java:3.24.4` |
-| `pom.xml:190` | 根 `<dependencies>` 显式声明 `slf4j-api:1.7.36`（会覆盖 BOM 版本） |
-| `apm-server/pom.xml:17-23` | Server 模块：`storage-spi`、`storage-h2`、`storage-mysql`、`apm-server-core`、`apm-server-ai`、`apm-server-fix` |
-| `apm-server/pom.xml:29-38` | `storage-opensearch` 默认不在 reactor，需要 `-Dapm.opensearch=true` 才激活（原因注释：opensearch 需 JDK11+，与 agent 的 JDK8 `tools.jar` 无法同一次全量构建） |
-| `apm-server/apm-server-ai/pom.xml:39-40` | 源码目标 Java 11 |
-| `apm-all-in-one/pom.xml:25-26` | 源码目标 Java 11 |
-| `apm-all-in-one/pom.xml:33-35` | 打包插件为 Spring Boot Maven Plugin，主类 `com.apm.server.ApmServerApplication` |
-| `start-server.cmd` | 启动命令仍指向 `D:\jdk\bin\java.exe`（当前环境 JDK 8）；实际运行中的 Server 进程使用的是 `D:\jdk17\bin\java.exe` |
-| `apm-agent/apm-agent-core/pom.xml` | 依赖 `com.sun:tools:1.8`（JDK8 tools.jar）；`apm-agent-all/pom.xml` 用 shade 把 `com.apm.common`、`org.slf4j`、`ch.qos.logback` 等重定位进 Agent 单一 jar |
+### 3.2 剩余兼容性矩阵
 
-**边界**：`apm-protocol` / `apm-common` 被 Java 8 的 Agent 和 `demo-app` 消费，**必须保持 Java 8 字节码**；Agent 模块继续用 JDK 8 构建；Server / All-in-One 可升 JDK 17。
+| 组件 | 当前 APM | AgentScope 2.0.5 需求 | 状态/风险 | 建议动作 |
+| --- | --- | --- | --- | --- |
+| JDK | Server 17；Agent/common/protocol 8 | 17+ | **兼容**（仅 Server 侧引入） | 禁止依赖流入 Java 8 模块；用 `dependency:tree` 检查 Agent 不受影响 |
+| Spring Boot | 4.0.3 | starter 基于 4.0.1；core 不强制 Boot | **基本兼容**（starter 有 patch 级差异） | C-1 手动 Bean，不引 starter；如引 starter 则做启动冒烟与 Bean 冲突检查 |
+| Spring Framework | 7.0.5（Boot BOM） | 未锁定（Boot 4.0.1 基线） | 低风险 | 由 Boot 4.0.3 BOM 统一管理 |
+| Jackson 3 | 3.0.4（Boot BOM），Server 业务代码使用 | AgentScope 不使用 | 兼容 | 新业务/接口继续 Jackson 3，不把 Jackson 2 类型暴露到 Controller DTO |
+| Jackson 2 | Boot BOM 2.20.2（OpenSearch 使用） | 2.21.1 | **需覆盖/验证** | 在 `apm-server/pom.xml` 显式覆盖 Jackson 2 版本到 2.21.1，回归 OpenSearch 读写/查询 |
+| Reactor | 3.8.3（Boot BOM） | 3.8.2 | 兼容（patch） | 以 Boot BOM 为准 |
+| SnakeYAML | 2.5（Boot BOM） | 2.6 | 低风险 | 显式覆盖到 2.6 或实测 2.5 下 AgentScope 配置解析 |
+| SLF4J/Logback | Server 使用 Boot BOM（2.0.17 / 1.5.32）；Agent 独立 1.7.36 / 1.2.12 | 2.0.17 | **兼容**（模块隔离） | 不要修改 Agent 的 SLF4J/Logback 锁定版本 |
+| MyBatis-Plus | 3.5.15 Boot4 starter | 无直接依赖 | 兼容 | 保持现状，避免贸然升级到面向 Boot 4.1 的 3.5.18/3.5.19 |
+| OpenSearch | 2.10.0 + Jakarta JSON + Jackson 2 | AgentScope 也带 Jackson 2 | 需回归 | 锁定 Jackson 2 版本后回归 OpenSearch 默认存储 |
+| Protobuf / gRPC | protobuf 3.24.4、gRPC 1.58.0、protoc 3.24.4（Agent 也依赖） | protobuf 4.29.3 | **高风险** | Phase 0 实测；优先验证排除/隔离 AgentScope 的 protobuf；否则评估升级 gRPC/protoc 并确认 Agent JDK8 兼容，或退回 sidecar |
+| H2 / MySQL | H2 2.2.224、MySQL connector 8.0.33 | 无直接依赖 | 兼容 | 本轮重点回归 AI/存储；MySQL 仍需后续回归 |
+| 浏览器/UI | Vue 3 静态资源 | 无直接依赖 | 兼容 | 保持 `/api/ai/*` 响应结构，前端不改字段语义 |
+| 运行形态 | 单进程 `apm-all-in-one` | 内嵌或 sidecar | fat jar 增大 | Phase 0 记录 jar 体积/启动时间/依赖许可证；必要时排除未使用模块 |
 
-### 3.2 AI 模块现状
+### 3.3 Protobuf/gRPC 冲突的可行处理路径（Phase 0 重点）
 
-- `apm-server/apm-server-ai/src/main/java/com/apm/server/ai/LlmClient.java`：自研 OpenAI 兼容 HTTP 客户端，使用 `java.net.http.*`（JDK 11+），支持 `topP/topK/frequencyPenalty/presencePenalty/stop/seed/extraBody`，解析常见 usage 字段。
-- `apm-server/apm-server-ai/src/main/java/com/apm/server/ai/agent/AnalysisAgent.java`：自研多轮只读分析 Agent，文本 JSON 协议模拟工具调用，累加 Token usage。
-- `apm-server/apm-server-ai/src/main/java/com/apm/server/ai/LogAnalyzer.java`：分析入口、结果缓存、Token 记录。
-- `apm-server/apm-server-ai/src/main/java/com/apm/server/ai/ConversationQueryEngine.java`：对话查询、缓存、Token 记录。
-- `apm-server/apm-server-ai/src/main/java/com/apm/server/ai/AiTokenUsageService.java`：Token 内存统计（最多 500 条明细 + 聚合），按 `analysis/query/fix` 记录；缓存命中记 0 Token 且 `cacheHit=true`。
-- `apm-server/apm-server-fix/src/main/java/com/apm/server/fix/CodeAgentService.java`：单次 LLM 生成修复补丁提案；调用 `LlmClient.chatWithUsage` 并记录 `fix` Token。
-- `apm-server/apm-server-fix/src/main/java/com/apm/server/fix/FixPipeline.java`：分支、补丁应用（路径越界校验、唯一匹配）、编译门禁、commit/push。
+1. **先验证 AgentScope 的只读分析路径是否真的加载 Protobuf 4 类**
+   - 仅在 `apm-server-ai` 引入 `agentscope-core` + `agentscope-extensions-model-openai`，检查 `mvn dependency:tree`；若只读分析/Tool calling 不触达 Protobuf 依赖类，评估是否可通过 exclusion 移除（必须运行期验证，不能只编译通过）。
+2. **升级共享 gRPC/protobuf 栈**
+   - 需要同时改根 `pom.xml` 的 `grpc.version` / `protobuf.version`、`apm-protocol` 的 protoc 生成链、Server 与 Agent 的 gRPC 实现。
+   - **约束**：Agent 必须保持 Java 8 兼容；`apm-protocol` 被 Agent 与 Server 共同使用。若 gRPC/protobuf 升级路径要求 Java 11+，必须改为 Agent/Server 分离版本或放弃共享升级，因此风险显著高于普通依赖升级，需单独评估。
+3. **回退 sidecar（方案 A）**
+   - 若 1–2 人日内无法证明核心路径兼容、且 2 人不希望承担 gRPC/Agent 兼容性风险，则 sidecar 仍是可靠选择：AgentScope 独立 jar/进程，Server 保留现有 gRPC/protobuf 3.24.4。
 
-### 3.3 配置与阶段
+### 3.4 Jackson 2/3 共存的约束
 
-- `system-config.json` + AES-GCM 加密的 `system-config.secrets.json`；环境变量优先，保存后重启生效。
-- `apm-server/apm-server-core/src/main/java/com/apm/server/config/SystemConfigEnvironmentPostProcessor.java`：将 JSON 配置注入 Spring Environment，按 `ai.autonomy.stage` 同步 `apm.ai.enabled`、`apm.ai.analysis.agent.enabled`、`apm.fix.enabled`。
-- 阶段单选：`off` / `readonly` / `confirm-fix` / `auto-fix` / `autonomous`。
-- **当前配置状态**：`stage=readonly`、`fix.enabled=false`、`repoUrl` 为空，修复推送链路尚未实际启用（`system-config.json`）。
-
-### 3.4 当前 Spring 相关代码面
-
-- Spring Boot API 导入很少（扫描 `apm-server` / `apm-common`）：
-  - `org.springframework.boot.autoconfigure.condition.ConditionalOnExpression/ConditionalOnProperty`
-  - `org.springframework.boot.autoconfigure.SpringBootApplication`
-  - `org.springframework.boot.context.properties.ConfigurationProperties/EnableConfigurationProperties`
-  - `org.springframework.boot.env.EnvironmentPostProcessor`
-  - `org.springframework.boot.SpringApplication`
-- 无 `javax.servlet` / `jakarta.servlet` 导入；无自定义 `WebMvcConfigurer` / `FilterRegistrationBean`。
-- `javax.annotation` 导入共 6 行 / 5 个文件：
-  - `apm-server/apm-server-core/src/main/java/com/apm/server/config/SystemConfigService.java:10`
-  - `apm-server/apm-server-core/src/main/java/com/apm/server/config/GrpcServerConfig.java:19`
-  - `apm-server/apm-server-core/src/main/java/com/apm/server/analyzer/SpanEventProducer.java:10`
-  - `apm-server/apm-server-core/src/main/java/com/apm/server/diagnose/AutoDiagnoseScheduler.java:9-10`
-  - `apm-server/apm-server-core/src/main/java/com/apm/server/topology/TopologyAnalyzer.java:10`
-- 使用 Jackson 2（`com.fasterxml.jackson.*`）的 Java 文件共 **14 个**：
-  - `apm-server-ai`：`AnalysisAgent.java`、`AnalysisTool.java`、`ReadOnlyTools.java`、`TokenUsage.java`（仅 `@JsonIgnore`）、`ConversationQueryEngine.java`、`LlmClient.java`、`LogAnalyzer.java`
-  - `apm-server-core`：`SecretStore.java`、`SystemConfigEnvironmentPostProcessor.java`、`SystemConfigService.java`、`HttpArthasCommandGateway.java`
-  - `apm-server-fix`：`CodeAgentService.java`
-  - `storage-spi`：`AbstractMybatisJvmMetricStorage.java`、`AbstractMybatisTraceStorage.java`
-  - 主要 API：`ObjectMapper`（11 次导入）、`JsonNode`（9 次）、`TypeReference`（3 次）、`ArrayNode`、`ObjectNode`、`com.fasterxml.jackson.annotation.JsonIgnore`（1 次）
+- Server 业务代码（Controller、Config、Storage SPI、Agent 业务）统一使用 Jackson 3：`tools.jackson.databind.*`、`tools.jackson.core.type.TypeReference`；注解仍为 `com.fasterxml.jackson.annotation.JsonIgnore`。
+- OpenSearch 客户端和 AgentScope 内部使用 Jackson 2（`com.fasterxml.jackson.*`）。两套包名不同可以共存，但需要注意：
+  - 不要把 AgentScope 的 Jackson 2 `JsonNode` / `ObjectMapper` 泄漏到 Controller/DTO；在 `AgentScopeEngine` 内部转换为现有 DTO（`TokenUsage`、`AiAnalysisResponse` 等）。
+  - 通过 `apm-server/pom.xml` 的 `dependencyManagement` 覆盖 Jackson 2 版本到 2.21.1（覆盖 Boot 4.0.3 BOM 的 2.20.2）；升级后回归 OpenSearch 与 AgentScope 两条链路。
+  - 避免在根 POM 引入 Jackson 2 管理影响其它模块（Agent/common 等）。
 
 ---
 
-## 四、兼容性分析
+## 四、推荐方案：方案 C-1 内嵌设计
 
-### 4.1 直接嵌入当前 Spring Boot 2.7 不可行
-
-1. `agentscope-spring-boot-starter:2.0.5` 声明 Spring Boot **4.0.1** 依赖，不能用于 Boot 2.7.18。
-2. 不使用 starter、直接引 `agentscope-core:2.0.5` 也会被根 POM 的 Boot 2.7 BOM 降级：
-   - Jackson 2.21.1 → 2.13.x
-   - Reactor 3.8.2 → 3.4.x
-   - SLF4J 2.0.17 → 1.7.36（根 POM 还显式声明了 `slf4j-api:1.7.36`）
-   - Logback 1.2.12（与 SLF4J 2.x 不兼容）
-   - SnakeYAML 2.6 → 1.x
-3. `agentscope-core` 是 JDK 17 字节码，当前 Server 模块虽然有部分在 JDK 17 上运行，但 AI/Fix/All-in-One 编译目标是 Java 11。
-
-### 4.2 Server 对齐 AgentScope 后的目标技术栈（建议）
-
-| 组件 | 目标版本 | 说明 |
-|---|---|---|
-| JDK | **17** | AgentScope 2.0.5 硬性要求；Server / All-in-One 编译目标 17；`apm-common` / `apm-protocol` 保持 Java 8 字节码 |
-| Spring Boot | **4.0.3（4.0.x）** | AgentScope starter 2.0.5 基于 4.0.1；选 4.0.x 而不是 4.1/4.2，避免生态超前 |
-| Spring Framework | 7.0.5（Boot 4.0.3 BOM 管理） | Jackson 3 默认，Jackson 2 兼容但已弃用 |
-| Jackson | 服务端代码使用 **Jackson 3**（`tools.jackson.*`）；AgentScope / OpenSearch 继续使用 **Jackson 2.21.1**（`com.fasterxml.jackson.*`） | 两套 Jackson 包名不同可共存；需在 BOM 覆盖 Jackson 2 版本到 2.21.1 |
-| SLF4J / Logback | 2.0.17 / 1.5.32（Boot 4.0.3 BOM 管理） | 根 POM 的 1.7.36/1.2.12 不能带入 Server |
-| MyBatis-Plus | `mybatis-plus-spring-boot4-starter` **3.5.15**（面向 Boot 4.0.0，`mybatis-spring 3.0.5`） | 3.5.18/3.5.19 的 Boot4 starter 基于 Boot 4.1.0 / `mybatis-spring 4.1.0`，与 Boot 4.0.3 不匹配，不建议直接选 |
-| H2 | Boot 4.0.3 管理 2.4.240；当前项目固定 2.2.224 | 可保留 2.2.224 先降低变量，或升级并回归 H2 SQL |
-| MySQL | 当前 `mysql:mysql-connector-java:8.0.33`；Boot 4 管理 `com.mysql:mysql-connector-j:9.6.0` | 建议保留 8.0.33 或切换新坐标并回归 |
-| OpenSearch | `opensearch-java:2.10.0` + `jakarta.json-api:2.1.3` + `parsson:1.1.6` | 已手动固定 Jakarta JSON，继续用 Jackson 2 与 Jackson 3 共存；需回归 |
-| Protobuf / gRPC | **冲突项**：当前 `protobuf-java:3.24.4` + `gRPC 1.58.0` + `protoc 3.24.4`；AgentScope 需要 `protobuf-java:4.29.3` | 必须单独验证/升级，可能需升级 gRPC/protoc 或隔离 AgentScope 的 protobuf 传递依赖 |
-
-### 4.3 升级到 Spring Boot 4.0.x 必须完成的代码/构建改动
-
-#### A. 构建拆分与 POM 调整（已确认需要）
-
-1. **隔离 Agent 与 Server 的依赖版本**：
-   - 当前根 POM 既给 Agent 又给 Server 提供 Boot BOM、SLF4J 1.7.36、Logback 1.2.12。
-   - 建议根 POM 只保留公共属性/插件/内部模块；`apm-agent` 继续使用 Java 8 + Boot 2.7/旧日志版本（或仅保留 Agent 实际需要的依赖管理）；`apm-server` 导入 Boot 4.0.3 BOM 并设源码目标 17；`apm-all-in-one` 同样使用 Boot 4.0.3。
-2. 把 `apm-server-ai/pom.xml:39-40`、`apm-all-in-one/pom.xml:25-26` 的 Java 11 替换为 17；`apm-common` / `apm-protocol` 保持 8（显式 `release=8`）。
-3. `storage-spi/pom.xml:25` 换为 `mybatis-plus-spring-boot4-starter`；根 `pom.xml:135` 依赖管理同步替换。
-4. `apm-all-in-one/pom.xml:33-35` 的 `spring-boot-maven-plugin` 升到 4.0.3。
-5. 拆分构建/默认 reactor：把 Agent 移出默认模块或使用 profile，Server 构建统一用 JDK 17；`storage-opensearch` 不再需要因为 Agent 的 JDK8 工具链而单独用 `-Dapm.opensearch` 隔离（可常驻默认 Server reactor）。
-6. 更新 `start-server.cmd`（当前指向 Java 8 的 `D:\jdk\bin\java.exe`）、`AGENTS.md`、`README.md` 的构建/启动说明。
-
-#### B. 源码迁移（已确认需要，量不大）
-
-| 改动 | 范围 | 说明 |
-|---|---|---|
-| `javax.annotation.*` → `jakarta.annotation.*` | 5 个文件、6 行导入（见 3.4） | Boot 4 / Jakarta EE 11 基线，`jakarta.annotation-api:3.0.0` |
-| `EnvironmentPostProcessor` 迁移 | `SystemConfigEnvironmentPostProcessor.java:6,28`；`apm-server-core/src/main/resources/META-INF/spring.factories` | Boot 4 接口迁到 `org.springframework.boot.EnvironmentPostProcessor`，`spring.factories` 的 key 也要改为 `org.springframework.boot.EnvironmentPostProcessor`。**若只改 import 不改 key，配置会静默不加载**，必须启动验证系统设置是否生效 |
-| 自动配置注册迁移 | `apm-server-ai/src/main/resources/META-INF/spring.factories`（当前 `org.springframework.boot.autoconfigure.EnableAutoConfiguration=AiConfig,AiProperties`）；`AiConfig.java:17` | 迁移到 `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`；建议 `AiConfig` 使用 `@AutoConfiguration`；Boot 4 不再推荐/支持旧的 `spring.factories` 自动配置注册 |
-| Jackson 3 迁移 | 14 个文件（见 3.4），约 28 处 databind/core 导入 | `com.fasterxml.jackson.databind.*` → `tools.jackson.databind.*`；`com.fasterxml.jackson.core.type.TypeReference` → `tools.jackson.core.type.TypeReference`；`@JsonIgnore` 等注解仍在 `com.fasterxml.jackson.annotation`，无需改。Jackson 3 异常改为非受检异常；当前代码多使用 `catch (Exception)`，需编译确认。`ObjectMapper` 可改为注入/构建 `JsonMapper`。 |
-| Jackson 2 过渡替代方案 | 若想先少改代码 | Boot 4 提供已弃用的 `spring-boot-jackson2` 模块与 `spring.jackson.use-jackson2-defaults=true` / `spring.http.converters.preferred-json-mapper=jackson2` 桥接，但只是临时过渡（Spring Framework 7.x 计划逐步停用 Jackson 2 自动支持），且既然最终要引入依赖 Jackson 2.21.1 的 AgentScope，仍建议服务端代码迁到 Jackson 3。 |
-| H2 Console | `application.yml` 的 `spring.h2.console.enabled=true`，路径 `/h2-console` | Boot 4 将 H2 Console 自动配置拆为独立 `spring-boot-h2console` 模块（Maven Central 存在 4.0.3）；升级后需确认是否要显式添加该依赖并验证 `/h2-console` 可访问 |
-| 其余 Boot API | 很少 | 扫描未发现自定义 Servlet、`WebMvcConfigurer`、`spring.factories` 之外的特殊 Boot 集成；`@SpringBootApplication`/`@ConfigurationProperties`/`@ConditionalOnProperty`/`@EnableAsync`/`@Scheduled` 均为 Boot 4 保留用法 |
-
-#### C. 依赖收敛与 AgentScope 冲突（重点风险）
-
-1. **Jackson 2 版本**：Boot 4.0.3 BOM 的 `jackson-2-bom` 为 2.20.2，AgentScope 2.0.5 要求 2.21.1。方案：在 Server 依赖管理中显式覆盖 Jackson 2 为 2.21.1（`jackson-bom` / `jackson-2-bom`），并回归 OpenSearch 2.10（同样使用 Jackson 2）与 AgentScope；Jackson 3 继续由 Boot 4 BOM 管理（3.0.4）。
-2. **Protobuf 4.29.3 vs 3.24.4**（最大风险）：
-   - AgentScope core 直接依赖 `protobuf-java:4.29.3`；
-   - APM 当前根 POM 显式固定 `protobuf-java:3.24.4`（`pom.xml:31,149`），协议由 `protoc 3.24.4` 生成，gRPC 为 `1.58.0`；
-   - gRPC Java 1.58 基于 Protobuf 3.x 生成/编译，运行时切到 4.29.3 存在兼容风险；反向把 AgentScope 压到 3.24.4 也可能触发其运行时 `NoSuchMethodError`（取决于它实际用到的 Protobuf API）。
-   - 可选处理：
-     - 验证 AgentScope 是否只在 MCP/部分模块使用 Protobuf，排除其传递依赖并实测核心路径；
-     - 或把 gRPC / protoc / protobuf 一起升级到与 Protobuf 4.33+ 兼容的新版本并回归 gRPC 收发；
-     - 这项需要 Phase 0 实测，是估算中不确定性最大的部分（可能额外 1–3 人日）。
-3. **Reactor**：AgentScope 3.8.2 vs Boot 4.0.3 管理的 Reactor 3.8.3，patch 兼容，以 Boot BOM 为准。
-4. **SnakeYAML**：AgentScope 2.6 vs Boot 4.0.3 管理的 2.5；可覆盖到 2.6（同一大版本，风险低，需启动回归）。
-5. **MyBatis-Plus**：必须换成 `mybatis-plus-spring-boot4-starter`。与 Boot 4.0.3 配套优先选 3.5.15；3.5.16/3.5.17 未核对 POM，3.5.18/3.5.19 明确面向 Boot 4.1.0，不建议用于 4.0.3。
-6. **OpenSearch 2.10.0 + Boot 4**：`storage-opensearch/pom.xml:25` 的 `spring-boot-autoconfigure` 由 Boot 4 BOM 管理（4.0.3），保留 `jakarta.json-api:2.1.3` 与 `parsson:1.1.6`；需回归 OpenSearch 读写/查询。`OpenSearchStorageConfig` 使用 `@ConditionalOnProperty` 等 Boot 4 仍保留的 API。
-7. **体积与依赖膨胀**：引入 `agentscope-core:2.0.5`（即使不用 harness）会带来 OkHttp/Kotlin、MCP SDK、K8s client、Aliyun OSS、Jedis、SQLite JDBC、tree-sitter、OpenTelemetry 等大量传递依赖，fat jar 体积和依赖审计成本明显上升。
-
----
-
-## 五、方案 A：独立 sidecar 运行时（推荐）
-
-### 5.1 架构
+### 4.1 目标架构（当前改造后）
 
 ```
-┌──────────────────── APM Server（现有，Boot 2.7.18，JDK 17 运行）────────────────────┐
-│  AiController / LogAnalyzer / ConversationQueryEngine / CodeAgentService            │
-│        │                                                                            │
-│        ├─ AiEngine（新增接口）── LegacyAiEngine（现有 LlmClient / AnalysisAgent）     │
-│        │                    └── AgentScopeEngine（HTTP 调 sidecar，失败自动降级）     │
-│        ├─ AiTokenUsageService / AiResultCache（语义保持不变）                        │
-│        └─ /internal/agent/tools/*（工具回调桥，复用 ReadOnlyTools 边界与截断）        │
-└───────────────────────────────┬─────────────────────────────────────────────────────┘
-                                │ 本机 HTTP/JSON + 每次启动随机内部 Token
-┌───────────────────────────────▼─────────────────────────────────────────────────────┐
-│ apm-agentscope-runtime（新增独立模块，JDK 17，agentscope 2.0.5，不继承根 POM BOM）   │
-│  /internal/v1/analysis  /internal/v1/query  /internal/v1/fix/propose  /health        │
-│  ReActAgent（Phase 2+ 按需 HarnessAgent）+ OpenAIChatModel + UsageCollector          │
-│  工具执行回调 APM Server（sidecar 不持有数据库/Git 凭据）                            │
-└─────────────────────────────────────────────────────────────────────────────────────┘
+┌────────────── apm-server（JDK 17 / Spring Boot 4.0.3）──────────────┐
+│  AiController / FixController / SystemConfigController                 │
+│        │                                                               │
+│        ├─ AiEngine（新增接口，apm.ai.engine=legacy|agentscope）         │
+│        │      ├─ LegacyAiEngine（保留 LlmClient / AnalysisAgent）      │
+│        │      └─ AgentScopeEngine（Phase 1+，失败自动回退 Legacy）      │
+│        │                                                               │
+│        ├─ AgentScope core + extensions-model-openai（仅 Server 侧依赖） │
+│        │      ├─ OpenAIChatModel（显式注入 apiKey/model/参数）          │
+│        │      ├─ ReActAgent（Phase 2+ 按需 HarnessAgent）              │
+│        │      └─ ReadOnly AgentTool 适配（复用 ReadOnlyTools/Storage）  │
+│        │                                                               │
+│        ├─ AiResultCache / AiTokenUsageService（现有语义保持不变）       │
+│        └─ FixController → FixPipeline（现有分支/门禁/推送，不变）      │
+└────────────────────────────────────────────────────────────────────────┘
 ```
-
-### 5.2 关键设计
-
-- **独立模块**：`apm-agentscope-runtime` 使用独立 `pom.xml`，不继承 `apm-parent`（彻底避开 Boot 2.7 BOM 对 Jackson/Reactor/SLF4J 的版本降级），JDK 17 编译。Phase 1 仅依赖 `agentscope-core` + `agentscope-extensions-model-openai`，**不依赖 `agentscope-spring-boot-starter`**，避免 Boot 版本耦合和额外自动配置；HTTP 服务用轻量实现（不引 Spring 或仅用独立最小容器）。
-- **接入方式**：Server 侧新增 `AiEngine` 接口与 `AgentScopeEngine`，通过本机 HTTP 调用 sidecar；sidecar 启动失败/超时/响应异常时自动降级到 Legacy 实现，`LlmClient` 与 `AnalysisAgent` 保留。
-- **工具留在 Server**：sidecar 中注册的 `AgentTool`/`ToolBase` 只做协议适配，实际执行回调 `POST /internal/agent/tools/{name}`，由 Server 校验：
-  - 内部 Token 与 `runId` 绑定；
-  - 工具白名单 + 当前 `stage` 权限（`readonly` 等阶段仅只读工具）；
-  - 复用 `ReadOnlyTools` 的时间窗、`maxLogsPerRequest`、结果截断与参数边界；
-  - 不向 sidecar 提供 shell / 仓库写 / 存储凭据。
-  - 注意回调形成 Server→sidecar→Server 的嵌套调用，需要限制 Agent 并发数、独立超时，必要时使用独立内部连接器/异步，防止 Servlet 线程池耗尽或死锁。
-- **模型密钥**：仍以 `system-config.secrets.json`（AES-GCM）为唯一真源；Server 解密后通过内部受保护接口/受保护内存传给 sidecar；显式构造 `OpenAIChatModel.builder().apiKey(...).modelName(...)`，不使用 `ModelRegistry` 环境变量自动发现，避免破坏“环境变量 > 系统设置”的优先级。sidecar 日志禁止打印密钥。
-- **Token 统计映射**：
-  - 监听 `ModelCallEndEvent.getUsage()` 并累加每次模型调用（多轮 ReAct 数量 = `llmCalls`）：
-    - `promptTokens = sum(inputTokens)`
-    - `completionTokens = sum(outputTokens)`
-    - `totalTokens = promptTokens + completionTokens`（`ChatUsage` 无 total）
-    - `cachedTokens = sum(cachedTokens)`（输入子集，不重复累加）
-  - sidecar 响应返回聚合 `usage`，Server 转为现有 `TokenUsage` 并调用 `AiTokenUsageService.record(type, model, usage, cacheHit, durationMs, target)`，保持 `/api/ai/token-stats`、`/api/ai/analyze`、`/api/ai/query`、修复提案现有结构不变。
-  - `AiResultCache` 命中时仍不调用 sidecar，记录 `TokenUsage.zero()` 且 `cacheHit=true`。
-  - **注意**：Harness 的 memory flush / consolidation / compaction 有额外 LLM 调用且可能异步；Phase 1 不启用，Phase 3 若启用必须纳入统计或显式关闭。
-- **阶段控制**：`ai.autonomy.stage` 仍是唯一自动化开关，现有 `SystemConfigEnvironmentPostProcessor` 继续同步 `apm.ai.enabled`、`apm.ai.analysis.agent.enabled`、`apm.fix.enabled`；引擎开关用运维配置 `apm.ai.engine=legacy|agentscope`（默认 `legacy`），不放进系统设置 UI，避免与阶段模型冲突；`stage=off` 时不调用 sidecar，`readonly` 只注册只读工具，修复阶段才允许修复提案。
-- **会话与持久化**：Phase 1 每次分析独立 `runId`、无长期记忆；Phase 2 对话查询可按需启用 `RedisAgentStateStore`（复用现有 Redis）或 `JsonFileAgentStateStore`，key 前缀 `apm:agentscope:`，隔离 `SESSION`/`USER`，禁止 `GLOBAL` 共享；Phase 3 修复继续由 `FixPipeline` 执行路径校验、唯一匹配、编译门禁、commit/push，Agent 仅产出提案。
-
-### 5.3 分阶段计划
-
-| 阶段 | 范围 | 主要工作 | 验收 |
-|---|---|---|---|
-| Phase 0（1–3 人日） | 技术验证 | 建最小 sidecar；验证当前模型服务（`sensenova-6.9-flash` 端点）的原生 tool calling、流式、`usage` 字段、`topK/seed/extraBody/stop` 透传 | 明确模型与参数兼容性；不接生产入口 |
-| Phase 1（约 3–5 人日） | 只读分析 | `AiEngine`/`AgentScopeEngine`/HTTP 客户端；内部鉴权；工具回调桥；`ChatUsage`→`TokenUsage` 映射与记录；失败降级 | `/api/ai/analyze` 结构不变；Token 正确；sidecar 停机时自动回退；阶段行为不变 |
-| Phase 2 | 对话查询 + 会话 | 接入查询工具与 `AgentStateStore`（Redis/JSON）；超时、步数、结果上限 | 多轮会话恢复、用户隔离、缓存与 Token 不回归 |
-| Phase 3 | 修复 Agent | 修复提案 Agent（仓库只读检索 + 结构化 `FixProposal`），仍由 `FixPipeline` 执行；可选 Docker 沙箱 | 提案 schema 兼容、补丁门禁通过、失败回退 `CodeAgentService` |
-| Phase 4 | 生产加固 | 分布式状态存储、Durable 长任务、OTel 链路、Token 统计持久化（可选） | 重启/多副本恢复、观测完善 |
-
----
-
-## 六、方案 B：Server 对齐 AgentScope（JDK 17 + Spring Boot 4.0.x，内嵌）
-
-> 目标：让 APM Server 与 AgentScope 2.0.5 使用同一代运行时（JDK 17 + Boot 4.0.x），从而可以直接引入 `agentscope-spring-boot-starter:2.0.5` / `agentscope-core:2.0.5`，无需 sidecar 进程和 HTTP 桥。
-
-### 6.1 必须完成的工作清单与工作量
-
-| 工作项 | 具体内容 | 估算（1 名熟悉项目的开发） |
-|---|---|---|
-| **1. 构建/模块拆分与 POM 升级** | 根 POM 与 Agent 解耦（Agent 保留 JDK8 + 旧 Boot/日志版本）；`apm-server` 引入 Boot 4.0.3 BOM、Java 17；`apm-all-in-one` 用 Boot 4.0.3 插件；`apm-common`/`apm-protocol` 保持 Java 8；MyBatis-Plus 换 `mybatis-plus-spring-boot4-starter:3.5.15`；默认 reactor/构建脚本拆分；`start-server.cmd`、README/AGENTS 更新 | 2–3 人日 |
-| **2. Boot 4 源码适配** | `javax.annotation`→`jakarta.annotation`（5 文件 6 行）；`EnvironmentPostProcessor` 包迁移 + `spring.factories` key 更新；`AiConfig` 自动配置迁到 `AutoConfiguration.imports`；14 个文件 Jackson 2→3 迁移（或暂时用 `spring-boot-jackson2` 桥接）；H2 Console 模块确认 | 1.5–3 人日 |
-| **3. 依赖收敛与冲突处理** | Jackson 2 覆盖 2.21.1；Protobuf 4.29.3 与 gRPC 1.58/3.24.4 的冲突验证/升级（可能需升级 gRPC 与 protoc 并回归 gRPC 收发）；OpenSearch 2.10 + Jakarta JSON 回归；MySQL/H2 驱动与 Boot 4/HikariCP 7 回归；MyBatis-Plus Boot4 starter 3.5.15 回归；AgentScope 传递依赖体积/冲突检查 | 2–4 人日（Protobuf/gRPC 可能再 +1–3 人日） |
-| **4. 打包与全量回归** | 仓库当前**无自动化测试文件**，需手工回归：启动 `apm-all-in-one`（JDK17）；H2 / MySQL / OpenSearch 三种存储 profile；gRPC 接收与 Demo App（Java 8）上报；系统设置保存/重启生效（尤其 `EnvironmentPostProcessor` 注册）；UI 页面与 `/h2-console`；AI 分析/查询/Token 统计；Fix 编译门禁；AgentScope starter 启动冒烟 | 3–5 人日 |
-| **合计（升级到可嵌入 AgentScope 的 Server 基线）** | — | **8–15 人日（约 2–3 周）**；保守预算 3–4 周 |
-| **后续 AgentScope 业务接入** | 同方案 A 的 Phase 1–4（引擎抽象、工具桥/工具权限、Token 映射、分析/查询/修复流程、灰度降级） | 另计，不在上述 8–15 人日内 |
 
 说明：
-- 若只追求“能编译通过、本地能启动、只跑 H2 冒烟”，最快可能 **4–6 人日**，但不满足上线可信度；多存储（MySQL/OpenSearch）、gRPC、Agent、修复链路以及配置生效验证是回归的主要成本。
-- 之前“仅升 JDK 17”的 2–4 人日，是方案 B 第 1 项的一部分；**仅升 JDK 17 无法消除 Boot 2.7 与 AgentScope 的依赖冲突**。
-- 该估算默认由熟悉本仓库的开发者完成；若不熟悉 Boot 4/依赖冲突排查，建议乘 1.3–1.5 倍。
+- 当前 `apm-server-core` 通过依赖 `apm-server-ai` 与 `apm-server-fix` 把它们打入同一应用（`apm-server-core/pom.xml:75-82`），因此 Phase 1 不需要新建运行模块；AgentScope 依赖放在 `apm-server-ai/pom.xml` 即可。
+- 如果 Phase 0 发现依赖隔离/体积确实不可控，保留原方案 A 的独立 sidecar 作为兜底（见第六章）。
 
-### 6.2 关键改动点（代码级）
+### 4.2 关键集成设计
 
-1. **根 POM 拆分**：`pom.xml:14-19` 默认 reactor 去掉 `apm-agent` 或改为 profile；`pom.xml:29` 的 Boot 版本不能全局改到 4.0.3 而影响 Agent；将 Boot 4.0.3 BOM 下沉到 `apm-server/pom.xml` 与 `apm-all-in-one/pom.xml`；根 `pom.xml:190` 的 `slf4j-api:1.7.36` 移出或仅在 Agent 作用域保留。
-2. **Java 目标**：`pom.xml:23-25` 根保持 1.8（供 `apm-common`/`apm-protocol`/Agent），Server 模块统一 17（删除 `apm-server-ai/pom.xml:39-40`、`apm-all-in-one/pom.xml:25-26` 的 11）。
-3. **`apm-server/pom.xml:29-38` 的 opensearch profile**：Agent 拆出后，Server 全部 JDK 17，可直接把 `storage-opensearch` 纳入默认 Server reactor（减少 profile 特判）。
-4. **存储 POM**：
-   - `storage-spi/pom.xml:25` → `mybatis-plus-spring-boot4-starter`；
-   - `storage-mysql/pom.xml:25` 建议改 `com.mysql:mysql-connector-j`（或保留 8.0.33 显式版本并回归）；
-   - `storage-h2/pom.xml:25` H2 2.2.224 可先保留，需要时升 Boot 4 管理的 2.4.240；
-   - `storage-h2` 增加 `spring-boot-h2console`（若 H2 Console 仍需使用）；
-   - `storage-opensearch/pom.xml:25` 的 `spring-boot-autoconfigure` 无需改坐标，但版本由 Boot 4 管理，需回归 `OpenSearchStorageConfig`。
-5. **Boot 4 注册文件**：
-   - `apm-server/apm-server-core/src/main/resources/META-INF/spring.factories`：
-     `org.springframework.boot.EnvironmentPostProcessor=com.apm.server.config.SystemConfigEnvironmentPostProcessor`
-   - `apm-server/apm-server-ai/src/main/resources/META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`：
-     `com.apm.server.ai.AiConfig`（`AiConfig` 的 `@Configuration` 可改为 `@AutoConfiguration`）
-6. **Jackson 迁移清单**（1 处注解无需改）：
-   - 修改 import：
-     - `com.fasterxml.jackson.databind.ObjectMapper` → `tools.jackson.databind.ObjectMapper`（或 `tools.jackson.databind.json.JsonMapper`）
-     - `com.fasterxml.jackson.databind.JsonNode` → `tools.jackson.databind.JsonNode`
-     - `com.fasterxml.jackson.databind.node.ObjectNode/ArrayNode` → `tools.jackson.databind.node.ObjectNode/ArrayNode`
-     - `com.fasterxml.jackson.core.type.TypeReference` → `tools.jackson.core.type.TypeReference`
-   - 保留：`com.fasterxml.jackson.annotation.JsonIgnore`（`TokenUsage.java:3,55`）
-   - 重点回归：`ObjectMapper` 默认配置差异、异常处理、REST 响应 JSON 字段/空值/时间格式（当前接口包含 DTO 与 `Map` 响应）。
+1. **引擎抽象与灰度**
+   - 新增 `AiEngine` 接口，现有 `AnalysisAgent`/`LogAnalyzer`/`ConversationQueryEngine` 的调用路径通过接口适配；`apm.ai.engine=legacy`（默认）或 `agentscope`。
+   - AgentScope 初始化失败、调用超时、解析异常时自动回退 Legacy，保证 `/api/ai/analyze`、`/api/ai/query`、`/api/ai/token-stats` 可用。
+   - 引擎选择属于运维配置（`application.yml`/环境变量/系统属性），**不放入系统设置 UI**；`ai.autonomy.stage` 继续作为唯一自动化门禁。
 
-### 6.3 方案 B 的风险
+2. **只读工具与权限边界**
+   - 将现有 `AnalysisTool`/`ReadOnlyTools` 包装为 AgentScope `AgentTool`/`ToolBase`：只暴露日志/链路/指标/数据库元数据等只读查询，不提供 shell、文件写入、Git 写操作。
+   - 保留现有上限：`maxSteps`、`maxToolCallsPerStep`、`maxToolResultChars`、`maxLogsPerRequest`、`maxDurationMs`；对参数和结果做截断与校验。
+   - `stage=readonly` 只注册只读工具；修复提案仅在 `confirm-fix`/`auto-fix`/`autonomous` 且 `apm.fix.enabled=true` 时可用；`off` 时不创建 AgentScope 模型/Agent。
 
-| 风险 | 说明 | 缓解 |
-|---|---|---|
-| **Boot 4 大版本升级行为变化** | Tomcat 11 / Servlet 6.1、HikariCP 7、Jackson 3 默认、自动配置模块拆分、`EnvironmentPostProcessor` 包与 key 迁移；仓库没有自动化测试，回归成本高 | 先做 JDK17 基线；再单独做 Boot 4 升级并建立接口冒烟；配置注册写启动断言/日志 |
-| **Protobuf 4 与 gRPC 1.58 不兼容** | `apm-protocol` 使用 protoc 3.24.4 生成、gRPC 1.58；AgentScope 强制 protobuf-java 4.29.3 | Phase 0 实测；必要时同步升级 gRPC/protoc 到支持 Protobuf 4.33+ 的版本并回归；或隔离 AgentScope 的传递依赖 |
-| **双 Jackson 体系（2.x + 3.x）** | 服务端 MVC 用 Jackson 3，AgentScope/OpenSearch 用 Jackson 2；两套包名不同可共存，但注解/序列化/依赖管理复杂 | 固定服务端业务代码统一 Jackson 3；AgentScope/OpenSearch 的 Jackson 2 隔离并锁定 2.21.1；编写 JSON 冒烟验证 |
-| **MyBatis-Plus/生态版本错配** | Boot 4.0.x 与 `mybatis-plus-spring-boot4-starter` 版本需匹配（3.5.15 对 Boot 4.0.0，3.5.18/3.5.19 对 4.1.0） | 锁定 3.5.15 验证；不要贸然用 Boot 4.1/4.2 |
-| **jar 体积/依赖审计** | AgentScope core 传递依赖多（OkHttp/Kotlin、K8s client、Aliyun OSS、Jedis、SQLite、tree-sitter 等） | 确认实际使用的模块；评估排除不用的扩展；核对许可证 |
-| **模型与参数兼容未验证** | AgentScope OpenAI 扩展对当前模型端点、原生 tool calling、`topK/extraBody/seed` 的兼容性未知 | Phase 0 用真实端点验证并记录请求/响应 |
-| **配置静默失效** | `EnvironmentPostProcessor` 新 key 错误时 Spring Boot 不报错，系统设置 JSON 不生效 | 启动后验证 `system-config.json` 中 AI/修复/TTL/Arthas 配置生效并写日志 |
+3. **模型与密钥**
+   - 通过 `SystemConfigService.resolveAiApiKey(...)` / `SystemConfigEnvironmentPostProcessor` 解析后的配置构造 `OpenAIChatModel`，显式传入 endpoint/model/apiKey/timeout 及扩展参数；不依赖 `ModelRegistry` 的环境变量自动发现。
+   - 不把密钥写入日志、异常信息或响应；自定义 `LlmClient` 的现有脱敏/优先级逻辑保持一致。
+   - Phase 0 需对比 `LlmClient.java:79-101` 与 `OpenAIChatModel` 对 `topP/topK/frequencyPenalty/presencePenalty/stop/seed/extraBody` 的支持；不支持的参数需评估降级策略或保留 Legacy 处理。
 
----
+4. **Token 统计映射**
+   - 监听 `ModelCallEndEvent.getUsage()` 累加每次模型调用（多轮 ReAct 按实际调用次数累加 `calls`）：
+     - `promptTokens = sum(inputTokens)`
+     - `completionTokens = sum(outputTokens)`
+     - `totalTokens = promptTokens + completionTokens`（`ChatUsage` 无 total）
+     - `cachedTokens = sum(cachedTokens)`（输入子集，不重复累加）
+   - 当前 `TokenUsage` 仅有 `promptTokens/completionTokens/totalTokens/cachedTokens/calls`（`dto/TokenUsage.java`）；`reasoningTokens`/`cacheCreationTokens`/`toolUsePromptTokens` 若需统计，先决定是否扩展 DTO，避免改变现有前端/接口字段。
+   - 调用 `AiTokenUsageService.record(type, model, usage, cacheHit, durationMs, target)`（`AiTokenUsageService.java:53`）保持 `/api/ai/token-stats`、`/api/ai/analyze`、`/api/ai/query`、修复提案现有结构与缓存命中 `TokenUsage.zero()` / `cacheHit=true` 语义不变。
+   - Phase 1 不启用 Harness 的 memory flush/consolidation/compaction；若 Phase 3+ 启用，额外 LLM 调用必须纳入统计或显式关闭。
 
-## 七、路线对比与建议
+5. **会话状态（Phase 2+）**
+   - Phase 1 无状态：每次分析独立 run，不引入长期记忆。
+   - Phase 2 再决定 `RedisAgentStateStore`（复用项目已有 Redis 依赖/基础设施）或 `JsonFileAgentStateStore`；key 前缀 `apm:agentscope:`，严格按 `(userId, sessionId)` 隔离，禁止 GLOBAL 共享；注意 Redis 不可用时的降级。
 
-| 维度 | A. sidecar（Boot 2.7 不动） | C. Server 对齐 AgentScope（Boot 4.0.3 + JDK17） |
-|---|---|---|
-| 前期升级成本 | 仅 sidecar 模块 JDK17；现有 Server 零 Boot 升级 | 8–15 人日（2–3 周）+ 风险缓冲 |
-| 对现有功能回归面 | 小：只新增内部接口与引擎开关，旧链路保留 | 大：整个 Server 运行时、存储、gRPC、配置、UI、AI、Fix 都要回归 |
-| AgentScope 依赖隔离 | 天然进程/依赖隔离，无 Boot 2.7/Jackson/protobuf 冲突 | 需在同一个 classpath 解决 Jackson 2/3、Protobuf 4、Reactor 等 |
-| 运行形态 | 多一个本地进程（需管理启动/停止/端口/健康检查） | 单进程，部署更简单 |
-| 调用开销 | 本机 HTTP + 工具回调（嵌套调用，需线程池/超时设计） | 进程内调用，无 HTTP 往返 |
-| 官方 starter 支持 | 不用 starter，直接 core/扩展 | 可直接用 `agentscope-spring-boot-starter:2.0.5` |
-| 适用场景 | 只为接入 AgentScope；希望快速验证、可回退 | 团队本来计划升级 Boot 4/统一 JDK17 运行时，或希望长期单进程内嵌 Agent |
+6. **修复流程（Phase 3）**
+   - `CodeAgentService` 继续负责修复提案；AgentScope 可作为代码检索/提案生成增强，产物仍为 `FixProposal`，由 `FixController` + `FixPipeline` 执行路径校验、补丁应用、编译门禁与推送。
+   - 不在 AgentScope 中授予 Git 写权限、shell 沙箱默认关闭/仅用于 Phase 3 可选实验；遵守 `ai.autonomy.stage` 与 `fix.enabled` 条件。
 
-**建议**：
+### 4.3 分阶段计划与验收标准
 
-1. 如果当前唯一目标是“让 AgentScope 尽快在 APM AI 能力里落地”，**优先方案 A（sidecar）**：用 Phase 0（1–3 人日）验证模型 tool calling / usage / 扩展参数，再做 Phase 1；无需碰 Boot 2.7 和全量存储回归。
-2. 如果已经决定要把 Server 现代化到 Boot 4 + JDK 17，则把“JDK 17 基线（2–4 人日）”作为第一步，然后按 **方案 B/C 的 8–15 人日升级 Server**；升级期间用现有 `LlmClient` 保持 AI 功能可用，Boot 4 稳定后再直接内嵌 AgentScope，可省去 sidecar 的 HTTP/工具桥长期维护成本。
-3. 若选择方案 C，建议先只做“升级基线 + 原功能回归”，**不要与 AgentScope 业务接入同批上线**；AgentScope 依赖（starter/模型扩展）在单独里程碑加入，以便问题归因。
+| 阶段 | 范围 | 主要工作 | 验收 |
+| --- | --- | --- | --- |
+| Phase 0（1–2 人日，Protobuf 额外 +1–3） | 技术验证 / 依赖 spike | 在 `apm-server-ai` 临时/分支加 AgentScope 依赖，核对 `dependency:tree`、Jackson 2.21.1 覆盖、Protobuf/gRPC 共存、Agent 模块不受影响、fat jar 体积；验证当前模型端点的原生 tool calling、流式、`usage` 字段与 `topK/seed/extraBody/stop` | 明确依赖冲突解决方案；模型参数兼容性结论；jar 体积/许可证评估；不改变默认行为（`apm.ai.engine=legacy`） |
+| Phase 1（2–4 人日 + 回归 1–2） | 只读分析 | `AiEngine` 抽象、`AgentScopeEngine`、只读工具适配（复用 `ReadOnlyTools` 边界）、`ChatUsage`→`TokenUsage` 映射、缓存/Token 记录、失败回退、配置解析 | `/api/ai/analyze` 结构不变；Token 与 Legacy 统计口径一致或差异有说明；缓存命中 0 Token + `cacheHit=true`；禁用 AgentScope/超时/异常自动回退；`ai.autonomy.stage` 行为不变 |
+| Phase 2 | 对话查询 + 会话 | 接入查询工具与 `AgentStateStore`（Redis/JSON）；超时、步数、结果上限 | 多轮会话恢复、用户/会话隔离、缓存与 Token 不回归 |
+| Phase 3 | 修复 Agent | 提案生成/代码检索增强，仍由 `FixPipeline` 执行；可选沙箱 | 提案 schema 兼容、路径/编译门禁通过、阶段门禁生效、失败可回退 `CodeAgentService` |
+| Phase 4 | 生产加固 | 分布式状态存储、Durable 长任务、OTel/可观测性、Token 统计持久化（可选） | 重启/多副本恢复、观测完善、运维手册更新 |
+
+### 4.4 回滚与降级
+
+- 配置级回滚：`apm.ai.engine=legacy` 即可切回现有 `LlmClient`/`AnalysisAgent`；无需回滚依赖版本（但需保留启动兼容）。
+- 运行时降级：AgentScope 调用异常/超时自动回退 Legacy 并记录告警，不改变现有 `/api/ai/*` 响应结构。
+- 发布隔离：AgentScope 引入作为独立里程碑，不与存储/配置修复混合；如 Phase 0 发现无法解决 Protobuf/体积问题，则停止内嵌，改用第六章 sidecar 方案。
 
 ---
 
-## 八、待验证清单
+## 五、待验证清单
 
-- [ ] Phase 0：`agentscope-core:2.0.5` + `agentscope-extensions-model-openai:2.0.5` 在真实模型端点（`system-config.json` 当前 `endpoint` / `model=sensenova-6.9-flash`）上的原生 tool calling、流式、`ChatUsage` 字段与 `topK/seed/extraBody/stop` 支持。
-- [ ] 若走方案 C：Boot 4.0.3 + `agentscope-spring-boot-starter:2.0.5` 的启动冒烟（starter 基于 Boot 4.0.1）。
-- [ ] Protobuf 4.29.3 与 gRPC 1.58.0 / `protoc 3.24.4` 的兼容性实测及最小修复方案。
-- [ ] MyBatis-Plus `3.5.15` Boot4 starter 与 Boot 4.0.3、H2 2.2.224/2.4.240、MySQL 8.0.33/9.6.0 的兼容性。
-- [ ] Jackson 3 REST 输出与现有前端/接口字段一致；双 Jackson 共存下 OpenSearch/AgentScope 正常。
-- [ ] Boot 4 下 `EnvironmentPostProcessor`（`org.springframework.boot.EnvironmentPostProcessor` key）与 `AutoConfiguration.imports` 加载生效，系统设置重启后确实生效。
-- [ ] `/h2-console` 在 Boot 4 下可访问（确认是否需 `spring-boot-h2console` 依赖）。
-- [ ] sidecar 模式下内部 Token 鉴权、只读工具白名单、回调并发/超时、失败降级。
-- [ ] Harness 记忆/压缩额外 LLM 调用是否计入 Token（或禁用）。
-- [ ] AgentScope core 传递依赖体积/许可证审计。
+### 已完成（当前改造已验证）
+
+- [x] Server JDK 17 全量构建（12 模块）：`JAVA_HOME=D:\jdk17 mvn -pl apm-all-in-one -am clean package -DskipTests`。
+- [x] Agent JDK 8 独立构建（16 模块）：`JAVA_HOME=D:\jdk mvn -pl apm-agent/apm-agent-all -am clean package -DskipTests`。
+- [x] demo-app JDK 8 构建。
+- [x] Boot 4.0.3 启动（JDK 17，HTTP `:52599` + gRPC `:5299`）；`SystemConfigEnvironmentPostProcessor` 加载配置；`/api/config` 脱敏返回。
+- [x] AI 自动配置生效：`/api/ai/test`、`/api/ai/analyze`、`/api/ai/query`、`/api/ai/token-stats`。
+- [x] 默认 OpenSearch 存储：demo-app 上报、`/api/traces`、`/api/logs`、`/api/metrics`、`/api/topology`、Redis setget。
+- [x] H2 模式启动、`/h2-console/` 访问。
+- [x] Jackson 3 迁移与 `AutoConfiguration.imports` 注册验证。
+
+### 待验证（引入 AgentScope 前/中）
+
+- [ ] AgentScope 依赖仅加入 `apm-server-ai` 后，Agent/`apm-common`/`apm-protocol`/demo-app 依赖树不受影响（仍 Java 8）。
+- [ ] `mvn dependency:tree` 检查：`agentscope-core:2.0.5` + `agentscope-extensions-model-openai:2.0.5` 的 Protobuf 4.29.3 传递依赖处理方案；核心路径是否真的需要 Protobuf 4。
+- [ ] 若需升级 gRPC/protoc/protobuf：确认 Agent 仍可在 JDK 8 编译运行、gRPC 收发与 `apm-protocol` 生成代码兼容。
+- [ ] Jackson 2 覆盖到 2.21.1 后，OpenSearch 默认存储读写/查询与 AgentScope 均正常；Server 业务 Jackson 3 接口不变。
+- [ ] SnakeYAML 2.6 / Reactor 3.8.3 / OpenSearch 2.10 / MyBatis-Plus 3.5.15 共同启动无 `NoSuchMethodError`/Bean 冲突。
+- [ ] 不使用 starter 的手动 Bean 方案启动冒烟；如用 `agentscope-spring-boot-starter:2.0.5` 与 Boot 4.0.3 做兼容验证（Bean 冲突/自动配置）。
+- [ ] 当前配置的 OpenAI 兼容端点/模型上的原生 tool calling、流式、`ChatUsage` 字段与 `topK/seed/extraBody/stop` 支持实测。
+- [ ] Harness 记忆/压缩额外 LLM 调用是否禁用或计入 Token。
+- [ ] `apm-all-in-one` fat jar 体积、启动时间、依赖许可证审计；确认可排除的未使用传递依赖。
+- [ ] Phase 1 验收：`/api/ai/analyze`、`/api/ai/query`、`/api/ai/token-stats` 返回结构不变；缓存命中 0 Token + `cacheHit=true`；AgentScope 失败自动回退 Legacy。
+- [ ] 工具白名单、参数/结果截断、`ai.autonomy.stage` 各阶段行为（off/readonly/confirm-fix/auto-fix/autonomous）验证。
+- [ ] Phase 2/3 的 AgentStateStore 隔离与 `FixPipeline` 门禁回归。
+- [ ] 未回归的既有项：MySQL 存储模式、`system-config.json` PUT 保存并重启生效、`/api/ai/fix/*` 完整链路、UI 全页面人工走查。
+- [ ] 如后续补充自动化测试（当前仓库无 `*Test.java`），覆盖 AI 接口、Token 映射、配置加载和降级路径。
 
 ---
 
-## 九、附录：本次核对来源
+## 六、兜底方案：独立 sidecar 运行时（原方案 A，保留）
 
-- 当前仓库：`pom.xml`、`apm-server/pom.xml`、各模块 `pom.xml`、`apm-server-core` 配置类、`apm-server-ai`、`apm-server-fix`、`apm-server-storage`、`apm-agent` POM、`system-config.json`、`application.yml`、`start-server.cmd`。
-- Maven Central POM：
-  - `org.springframework.boot:spring-boot-dependencies:4.0.3`（Spring Framework 7.0.5、Jackson 3.0.4、Jackson 2 BOM 2.20.2、Reactor 2025.0.3 → 3.8.3、SLF4J 2.0.17、Logback 1.5.32、SnakeYAML 2.5、Tomcat 11.0.18、H2 2.4.240、MySQL 9.6.0、Jakarta Annotation 3.0.0）
-  - `org.springframework.boot:spring-boot-starter-web:4.0.3`、`spring-boot-starter-jackson:4.0.3`、`spring-boot-jackson2:4.0.3`、`spring-boot-starter-jdbc:4.0.3`、`spring-boot-h2console:4.0.3`
-  - `io.agentscope:agentscope-core:2.0.5`、`agentscope-extensions-model-openai:2.0.5`、`agentscope-spring-boot-starter:2.0.5`
+> 仅当第六章的“直接内嵌”在 Phase 0 无法解决 Protobuf/gRPC 冲突或 fat jar 体积/许可不可接受时采用；此时当前 Server 已升级到 Boot 4.0.3，但 sidecar 仍有依赖隔离优势。
+
+```
+┌──────────────────── apm-server（JDK 17，Boot 4.0.3，现有）────────────────────┐
+│  AiController / LogAnalyzer / ConversationQueryEngine / CodeAgentService       │
+│        ├─ AiEngine ── LegacyAiEngine（现有 LlmClient / AnalysisAgent）          │
+│        │           └── AgentScopeEngine（本机 HTTP 调 sidecar，失败自动降级）   │
+│        └─ /internal/agent/tools/*（工具回调，复用 ReadOnlyTools 边界）          │
+└───────────────────────────────┬─────────────────────────────────────────────────┘
+                                │ 本机 HTTP/JSON + 每次启动随机内部 Token
+┌───────────────────────────────▼─────────────────────────────────────────────────┐
+│ apm-agentscope-runtime（新增独立模块，JDK 17，不继承 apm-parent/Server BOM）     │
+│  /internal/v1/analysis  /internal/v1/query  /internal/v1/fix/propose  /health    │
+│  ReActAgent（Phase 2+ 按需 HarnessAgent）+ OpenAIChatModel + UsageCollector     │
+│  工具执行回调 APM Server（sidecar 不持有数据库/Git 凭据）                        │
+└─────────────────────────────────────────────────────────────────────────────────┘
+```
+
+关键设计沿用前版：
+- 独立模块只依赖 `agentscope-core` + `agentscope-extensions-model-openai`，**不引 `agentscope-spring-boot-starter`**，避免 Boot 版本耦合；HTTP 服务用轻量实现。
+- sidecar 启动失败/超时/响应异常自动回退 Legacy。
+- 工具回调由 Server 校验内部 Token 与 runId、白名单、阶段权限和结果上限；shell/仓库写/存储凭据不下发到 sidecar。
+- 密钥由 Server 通过受保护内部接口传入，显式构造 `OpenAIChatModel`，不落盘/不进日志。
+- 注意回调形成 Server→sidecar→Server 嵌套调用，需要独立连接器/超时/并发限制，避免 Servlet 线程池耗尽。
+
+---
+
+## 七、附录：升级前评估结论（历史对照）
+
+> 以下为改造前的评估背景，保留用于对照；其中版本/结论均已被当前改造取代。
+
+- 旧基线：根 POM 为 Spring Boot 2.7.18、`java.version=1.8`，`apm-server-ai` / `apm-all-in-one` Java 11；Server 业务代码 Jackson 2（`com.fasterxml.jackson.*`）；`storage-opensearch` 通过 `-Dapm.opensearch` profile 隔离；`start-server.cmd` 指向 JDK 8。
+- 旧结论：AgentScope 2.0.5 要求 JDK 17+，`agentscope-spring-boot-starter:2.0.5` 基于 Boot 4.0.1；在 Boot 2.7 + Jackson 2/Reactor 3.4/SLF4J 1.7/SnakeYAML 1.x 下无法直接内嵌，因此推荐方案 A（sidecar），方案 B（仅升 JDK 17）不足以解决依赖冲突，方案 C（升级 Boot 4 + JDK 17 + Jackson 3 + MyBatis-Plus Boot4）估算 8–15 人日。
+- 旧 Block 清单中的升级工作（POM 拆分、Java 17、Jakarta 迁移、`EnvironmentPostProcessor`/`AutoConfiguration.imports`、Jackson 3、H2 Console 模块、OpenSearch 默认化）已按方案 C 完成并验证。
+- 旧评估中仍保留有效的内容：AgentScope 2.0.5 模块/依赖事实、Harness 额外 LLM 调用需统计或关闭、Token 字段映射规则、只读工具边界与密钥不落日志/不入 UI 等原则。
+
+---
+
+## 八、附录：核对来源
+
+- 当前仓库：`pom.xml`、`apm-server/pom.xml`、`apm-all-in-one/pom.xml`、`apm-agent/pom.xml`、各模块 `pom.xml`、`apm-server-core` 配置类、`apm-server-ai`、`apm-server-fix`、`apm-server-storage`、`application.yml`、`start-server.cmd`、`start-demo-app.cmd`。
+- 当前构建/运行验证记录（见本文件第五章“已完成（当前改造已验证）”及仓库 `README.md`、`AGENTS.md`）。
+- Maven Central POM（AgentScope 2.0.5 相关事实沿用升级前核对）：
+  - `org.springframework.boot:spring-boot-dependencies:4.0.3`（Spring Framework 7.0.5、Jackson 3.0.4、Jackson 2 BOM 2.20.2、Reactor 3.8.3、SLF4J 2.0.17、Logback 1.5.32、SnakeYAML 2.5、Tomcat 11.0.18、H2 2.4.240、MySQL 9.6.0、Jakarta Annotation 3.0.0）
+  - `io.agentscope:agentscope-core:2.0.5`、`io.agentscope:agentscope-extensions-model-openai:2.0.5`、`io.agentscope:agentscope-spring-boot-starter:2.0.5`
   - `com.baomidou:mybatis-plus-spring-boot4-starter:3.5.15 / 3.5.18 / 3.5.19`
 - 官方文档/迁移资料：AgentScope Java v2.0.5 文档（架构、Harness、状态存储、模型扩展）、Spring Boot 4.0 迁移指南（Jackson 3 默认、`EnvironmentPostProcessor` 迁移、starter 模块化）。
 - 未验证项均已在正文与清单中标注；本仓库当前无 `*Test.java` 自动化测试文件，上述回归均需手工执行。
