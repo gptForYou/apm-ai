@@ -19,20 +19,24 @@
 - 引入 **`agentscope-harness:2.0.5`** + `agentscope-core:2.0.5` + `agentscope-extensions-model-openai:2.0.5`，**只加到 `apm-server-ai`**，不引入 `agentscope-spring-boot-starter`。
 - 默认 `apm.ai.engine=legacy`，现有 `LlmClient` + `AnalysisAgent` 路径完全不变。
 - 系统设置页或配置文件（`application.yml` / `system-config.json`；环境变量/系统属性优先）将 `apm.ai.engine` 设为 `agentscope` 时，只读分析走 **AgentScope `HarnessAgent`** + 只读工具；所有新增配置项都必须同时支持页面修改与配置文件修改，重启生效。
-- Phase 1 使用 `HarnessAgent` 作为统一 Agent 入口，但按只读/单轮分析场景**显式关闭所有 Harness 附加能力**：
+- 选择 `agentscope` 时，系统设置页联动显示（并有对应配置文件项）**状态存储**与**沙箱**两个下拉选择：
+  - **状态存储** `apm.ai.agentscope.state-store`（下拉）：`memory`（默认，每请求新建 `InMemoryAgentStateStore`，不落盘）/ `json-file`（`JsonFileAgentStateStore`，目录由 `state-store-path` 指定，默认 `./data/agentscope/state`，本地单实例，需加入 `.gitignore` 并配置清理）/ `redis`（计划使用 `RedisAgentStateStore`；`agentscope-extensions-redis:2.0.5` POM 已确认存在且 Apache 2.0，但它以 compile 依赖同时引入 `jedis:7.4.1`、`redisson:4.2.0`、`lettuce-core:6.4.2.RELEASE` 三套 Redis 客户端，fat jar 增量与版本冲突需 Phase 0 实测，未通过则首版下拉不提供 `redis` 并注明或推迟到 Phase 2；连接参数 `redis-host`/`redis-port`/`redis-database`/`redis-password`，key 前缀要求 `apm:agentscope:`（是否由扩展原生配置支持待 Phase 0 验证，否则在外层约束）；密码按现有 `SecretStore` 加密或环境变量 `APM_AGENTSCOPE_REDIS_PASSWORD` 注入，GET 脱敏）。
+  - **沙箱** `apm.ai.agentscope.sandbox`（下拉）：`none`（默认，不启用沙箱，不创建容器/不调用 Docker）/ `docker`（`DockerFilesystemSpec`，镜像由 `sandbox-image` 配置，默认 `ubuntu:22.04`，要求宿主机 `docker` CLI 可用）。沙箱只作为文件系统/工作区隔离后端，**不会**因此开放 shell、文件写或 Git 写工具。
+  - 切回 `legacy` 时上述配置保留但隐藏/不生效；非法值回退默认（state-store=`memory`、sandbox=`none`）并记录告警。
+- Phase 1 使用 `HarnessAgent` 作为统一 Agent 入口，但按只读/单轮分析场景**显式关闭 Harness 附加能力**（状态存储/沙箱仅按上述选择作为后端，不增加工具权限）：
   - 关闭文件系统/shell/Web 工具、MCP/tools.json、skills、subagents、plan mode、workspace context/AGENTS.md 注入、at-path expansion；
   - 关闭 memory tools、memory flush/consolidation hooks、compaction、tool result eviction、transcript；
-  - 传入 `InMemoryAgentStateStore`（每次分析请求新建 agent/store，或使用不落盘的 no-op store），不写 `~/.agentscope/state`、不在 workspace 生成任何文件。
-- Phase 1 实际启用的 Harness 价值：`HarnessAgent` 标准 Agent 接口与事件流（`streamEvents`）、Toolkit/AgentTool 注册、步数/超时/运行包装；后续 Phase 2/3 再逐步打开 workspace、会话状态、plan mode、skills 等 Harness 能力。
-- AgentScope 初始化失败、模型调用失败、超时、解析失败时自动回退 Legacy，并记录不含密钥的告警日志。
+  - 默认状态存储 `memory` 且每次分析请求新建 agent/store，不写 `~/.agentscope/state`、不在 workspace 生成任何文件；仅当用户显式选择 `json-file`/`redis` 时按所选后端持久化；`workspace` 始终指向非敏感空目录/占位目录，不落到 `${user.dir}/.agentscope/workspace`。
+- Phase 1 实际启用的 Harness 价值：`HarnessAgent` 标准 Agent 接口与事件流（`streamEvents`）、Toolkit/AgentTool 注册、步数/超时/运行包装，以及可选择的状态存储/沙箱后端；后续 Phase 2/3 再逐步打开 workspace context、会话状态、plan mode、skills 等 Harness 能力。
+- AgentScope 初始化失败、模型调用失败、超时、解析失败时自动回退 Legacy，并记录不含密钥的告警日志。`redis` 状态存储不可用或扩展未就绪时回退 `memory` 并告警；`docker` 沙箱不可用时按受控失败回退 Legacy（不静默改用本机 shell/文件系统写权限）。
 - `ai.autonomy.stage` 仍是唯一自动化总开关；本阶段不授予 shell、文件写、Git 写、自动修复执行能力。
 
 ### 1.2 不在首版范围
 
 - 不把 `ConversationQueryEngine` 切到 AgentScope（Phase 2）。
 - 不把 `CodeAgentService` / `FixPipeline` 切到 AgentScope（Phase 3）。
-- 不在 Phase 1 启用 Harness 的 memory / compaction / transcript / workspace context / skills / subagents / sandbox / tools.json（Phase 2+ 按需逐项开启）。
-- 不在 Phase 1 引入 `RedisAgentStateStore` / `agentscope-extensions-redis`（Phase 2 再评估）。
+- 不在 Phase 1 启用 Harness 的 memory / compaction / transcript / workspace context / skills / subagents / tools.json / plan mode（Phase 2+ 按需逐项开启）；沙箱仅作为可选文件系统隔离后端（`none|docker`），不开放 shell/写工具。
+- `agentscope-extensions-redis:2.0.5` 仅在提供 `redis` 状态存储选项时引入 `apm-server-ai`（POM 已核实存在且 Apache 2.0，但 compile 依赖 `jedis:7.4.1` + `redisson:4.2.0` + `lettuce-core:6.4.2.RELEASE`，必须通过 Phase 0 依赖树/体积/冲突核对；未通过则首版不提供 `redis` 选项或推迟至 Phase 2）；不引入其他可选扩展（mysql/oss/durable/sandbox 等）；沙箱 `docker` 使用 harness 内置实现，不引入 `agentscope-extensions-sandbox`。
 - 不引入 `agentscope-spring-boot-starter`（如后续评估需要，另开决策）。
 - 不新增 sidecar 进程；若 Phase 0 决策门无法通过，再退回设计文档第六章的方案 A。
 
@@ -40,8 +44,8 @@
 
 - `apm-protocol` / `apm-common` / `apm-agent` / `demo-app` 保持 Java 8 字节码与运行兼容；AgentScope 依赖只能进 `apm-server-ai`（Server 侧 JDK 17）。
 - 保留 `com.apm:*` 坐标、`com.apm.*` 包名、`apm.*` 配置前缀；品牌显示名保持 `apm-ai`。
-- 密钥只来自现有 `system-config.secrets.json`（AES-GCM）/环境变量/`application.yml` 占位解析结果；禁止在日志、异常、响应、提交历史中出现真实密钥。
-- `apm.ai.engine` 属于普通可配置项：必须支持系统设置页修改（`SystemSettings.vue` → `PUT /api/config` → `system-config.json`）和配置文件修改（`application.yml` / 直接编辑 `system-config.json`；系统属性/环境变量优先）；`ai.autonomy.stage` 继续负责阶段门禁，`engine` 只选择只读分析实现。
+- 密钥只来自现有 `system-config.secrets.json`（AES-GCM）/环境变量/`application.yml` 占位解析结果；禁止在日志、异常、响应、提交历史中出现真实密钥。新增的 `redis-password` 同样只保存在 `SecretStore`（key `ai.agentscope.redisPassword`）或环境变量 `APM_AGENTSCOPE_REDIS_PASSWORD`，GET 返回脱敏值，不写入 `system-config.json`。
+- `apm.ai.engine` 与 `apm.ai.agentscope.*` 均属于普通可配置项：必须支持系统设置页修改（`SystemSettings.vue` → `PUT /api/config` → `system-config.json`）和配置文件修改（`application.yml` / 直接编辑 `system-config.json`；系统属性/环境变量优先）；`ai.autonomy.stage` 继续负责阶段门禁，`engine`/状态存储/沙箱不改变阶段权限。
 - `apm.fix.enabled` 默认 `false`、`application.yml:87` 不改；`apm.storage.type` 默认 `opensearch` 不改。
 - 新业务代码继续使用 Jackson 3（`tools.jackson.*`）；AgentScope 的 Jackson 2 类型不得泄漏到 Controller/DTO。
 
@@ -56,6 +60,8 @@
 | Server 基线 | JDK 17、Spring Boot 4.0.3、Jackson 3、MyBatis-Plus 3.5.15 Boot4 | `pom.xml:23-39`、`apm-server/pom.xml:18-28` |
 | Harness 坐标/许可 | `io.agentscope:agentscope-harness:2.0.5` 存在；Apache 2.0；POM 直接依赖 `agentscope-core:2.0.5`、`jackson-dataformat-yaml:2.21.1`、`commons-compress:1.27.1`、`sqlite-jdbc:3.47.1.0` | Maven Central `agentscope-harness-2.0.5.pom` |
 | Harness 体积增量 | 在 Boot 4.0.3 BOM + core + openai 的临时 POM 中加入 harness 后，依赖树**仅新增 `agentscope-harness:2.0.5` 本身（jar 约 1.0 MB）**，无新增第三方坐标 | 临时 `dependency:tree` 对比 |
+| Redis 状态存储扩展 | `agentscope-extensions-redis:2.0.5` POM 存在，Apache 2.0；对 core/harness 为 provided，但直接 compile 依赖 `redis.clients:jedis:7.4.1`、`org.redisson:redisson:4.2.0`、`io.lettuce:lettuce-core:6.4.2.RELEASE`（三套 Redis 客户端，预计带入 Netty/Kotlin 等，fat jar 增量与冲突风险较高）；相关 `RedisAgentStateStore` API/key 前缀能力待 Phase 0 源码与依赖树核对 | Maven Central `agentscope-extensions-redis-2.0.5.pom` |
+| 沙箱扩展 | `agentscope-extensions-sandbox:2.0.5` 为 pom 聚合模块（Kubernetes/AgentRun/Daytona/E2B），不用于首版；首版 `docker` 选项使用 harness 内置 `DockerFilesystemSpec`/`DockerSandboxClient`，不需该扩展 | `agentscope-extensions-sandbox-2.0.5.pom`、`DockerFilesystemSpec.java` |
 | Harness 入口 | `io.agentscope.harness.agent.HarnessAgent` 实现 `Agent`/`AutoCloseable`，`builder()` 支持 `name/description/sysPrompt/model/toolkit/maxIters/generateOptions/modelExecutionConfig/toolExecutionConfig/stateStore` 等；`streamEvents(List<Msg>, RuntimeContext)` 返回 `Flux<AgentEvent>` | `HarnessAgent.java` 源码 |
 | Harness 默认开启项（Phase 1 必须显式关闭） | 默认创建 workspace（未指定时为 `${user.dir}/.agentscope/workspace`）、默认 `JsonFileAgentStateStore`（`~/.agentscope/state/<agentId>/`）、memory tools + flush/consolidation hooks、compaction、tool result eviction、transcript、workspace context/AGENTS.md、at-path expansion、filesystem/shell/web 工具、subagents、tools.json、skills；`disableSessionPersistence()` 自 2.0 起为 no-op（持久化由 `ReActAgent` 自身管理） | `HarnessAgent.java` 源码 |
 | Harness 关闭开关 | `disableFilesystemTools()`、`disableShellTool()`、`disableWebTools()`、`disableMemoryTools()`、`disableMemoryHooks()`、`disableCompaction()`、`disableToolResultEviction()`、`disableTranscript()`、`disableWorkspaceContext()`、`disableAtPathExpansion()`、`disableSubagents()`、`disableToolsConfig()`、`disableDefaultWorkspaceSkills()`、`disableDynamicSkills()`、`skillsEnabled(false)`、`enableAgentTracingLog(false)`、`enablePlanMode(false)`（默认关） | `HarnessAgent.java` 源码 |
@@ -69,18 +75,23 @@
 | 事件/结果 | `HarnessAgent.streamEvents(...)` 委托 `ReActAgent.streamEvents(...)`；事件流包含 `ModelCallEndEvent.getUsage()` 与 `AgentResultEvent.getResult()`（最终 `Msg`）；`ToolCallParam.getInput()` 可取工具参数 | `HarnessAgent.java`、`ReActAgent.java`、`AgentEventType.java` |
 | 工具 SPI | `AgentTool` 接口含 `getName/getDescription/getParameters/callAsync(ToolCallParam)` 等；`Toolkit.registerAgentTool(AgentTool)` 可注册适配后的只读工具；`HarnessAgent.builder().toolkit(toolkit)` 接受自定义 Toolkit | `AgentTool.java`、`Toolkit.java`、`HarnessAgent.java` |
 | 自动配置 | 当前 `AiConfig` 为 `@AutoConfiguration` 并由 `AutoConfiguration.imports` 注册；手动 Bean 插拔与 Boot 4.0.3 兼容 | `AiConfig.java`、`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` |
+| 状态存储实现 | `InMemoryAgentStateStore`、`JsonFileAgentStateStore`（构造 `Path rootDirectory`；默认 `~/.agentscope/state`）；`RedisAgentStateStore`/`MysqlAgentStateStore` 等在扩展模块；`HarnessAgent` 未显式设置时默认创建 `JsonFileAgentStateStore(defaultStateDir(agentId))`，可用 `.stateStore(...)` 覆盖 | `AgentStateStore.java`、`InMemoryAgentStateStore.java`、`JsonFileAgentStateStore.java`、`HarnessAgent.java` 源码 |
+| 沙箱实现 | Harness 内置 `io.agentscope.harness.agent.sandbox.impl.docker.DockerFilesystemSpec` / `DockerSandboxClient` / `DockerSandboxClientOptions`（默认镜像 `ubuntu:22.04`，通过 `docker` CLI 运行，须宿主机 PATH 可用），经 `HarnessAgent.builder().filesystem(SandboxFilesystemSpec)` 挂载；默认不配置 sandbox，使用 `LocalFilesystemSpec` | `DockerFilesystemSpec.java`、`DockerSandboxClientOptions.java`、`HarnessAgent.java` 源码 |
 
 ### 2.2 仍需 Phase 0 实测（待验证）
 
 - [ ] Boot BOM 下 Jackson 2.20.2 运行期是否完全兼容 AgentScope 2.0.5（重点：Harness 配置/工作区提示解析、反序列化、schema 生成、MCP/JSON 处理）；若需覆盖 2.21.1，OpenSearch 是否回归通过。
 - [ ] `HarnessAgent.builder()` 加上 2.1 的只读关闭项后：构造/调用不创建 workspace 文件、不读写 `~/.agentscope`、不产生额外 LLM 调用、事件流只含预期 6 个只读工具；`Toolkit` 最终只含 6 个工具（另核对 Harness 是否仍注册隐藏工具）。
 - [ ] `HarnessAgent` + `InMemoryAgentStateStore`（每请求新建）是否无跨请求状态泄漏、调用后 `close()` 资源释放正常；若改用 no-op `AgentStateStore`，确认单次调用内不依赖持久化状态。
+- [ ] `JsonFileAgentStateStore(rootDirectory)` 路径可配置、自动建目录/并发锁/重启后状态保留符合预期；确认不写默认 `~/.agentscope/state`（除非用户配置该路径），且不写 workspace 源码目录。
+- [ ] 若开放 `redis` 状态存储：已知 POM 存在且 Apache 2.0，但 compile 传递依赖 jedis 7.4.1 + redisson 4.2.0 + lettuce 6.4.2 较重；需核对完整依赖树、版本仲裁与许可证，验证 `RedisAgentStateStore` 连接参数（host/port/database/password）、key 前缀 `apm:agentscope:`、`(userId, sessionId)` 隔离、`.close()` 与不可用降级，并决定是否接受体积增量。
+- [ ] 若开放 `docker` 沙箱：验证 `DockerFilesystemSpec` + 当前环境 `docker` CLI/镜像拉取/容器清理；确认 `SandboxLifecycleMiddleware` 不遗留容器、不挂载敏感宿主机目录；验证 `docker` 不可用时受控失败并可回退 Legacy。
 - [ ] 当前 OpenAI 兼容端点（`apm.ai.llm.endpoint`/`model`）是否支持 AgentScope 的原生 tool calling、非流式/流式调用及 `usage` 字段解析。
 - [ ] `HarnessAgent.streamEvents` 是否稳定产出 `ModelCallEndEvent`/`AgentResultEvent`，以及多轮工具调用下 usage 是否按每次模型调用完整累加。
 - [ ] `additionalBodyParams` 透传 `stop`、`top_k`、`extraBody` 是否被当前模型端点接受；不支持的参数应忽略或安全降级，而不是中断成功响应。
 - [ ] `OpenAIClient` URL 解析对当前完整 `endpoint`（`.../compatible-mode/v1/chat/completions`）及带/不带 `/vN` 的自定义 URL 是否都正确。
-- [ ] `apm-all-in-one` 引入 core + harness + openai 后的 fat jar 体积、启动时间、依赖许可证清单；`apm-agent`/`apm-common`/`apm-protocol`/demo-app 依赖树不变。
-- [ ] AgentScope/Harness 日志是否可能输出请求头/密钥/工作区内容；如可能，调整 `logging.level.io.agentscope` / `io.agentscope.harness` 或关闭 `enableAgentTracingLog`。
+- [ ] `apm-all-in-one` 引入 core + harness + openai（以及按需引入的 `agentscope-extensions-redis`）后的 fat jar 体积、启动时间、依赖许可证清单；`apm-agent`/`apm-common`/`apm-protocol`/demo-app 依赖树不变。
+- [ ] AgentScope/Harness 日志是否可能输出请求头/密钥/工作区内容；如可能，调整 `logging.level.io.agentscope` / `io.agentscope.harness` 或关闭 `enableAgentTracingLog`；验证 `redis-password` 不进入日志/异常/GET 响应。
 
 ---
 
@@ -88,7 +99,7 @@
 
 ### 阶段 0：依赖与模型验证 spike（1–2 人日）
 
-**目标**：在不改变默认运行行为的前提下，验证 core + harness + openai 依赖、HarnessAgent 只读装配、URL、模型 tool calling、事件采集和参数映射，形成决策记录。
+**目标**：在不改变默认运行行为的前提下，验证 core + harness + openai（及按需的 `agentscope-extensions-redis`）依赖、HarnessAgent 只读装配与状态存储/沙箱后端、URL、模型 tool calling、事件采集和参数映射，形成决策记录。
 
 任务：
 
@@ -96,49 +107,73 @@
    - `io.agentscope:agentscope-core:2.0.5`
    - `io.agentscope:agentscope-harness:2.0.5`
    - `io.agentscope:agentscope-extensions-model-openai:2.0.5`
+   - 仅在验证 `redis` 状态存储选项时评估并临时加入 `io.agentscope:agentscope-extensions-redis:2.0.5`（POM 已核实存在、Apache 2.0，但 compile 依赖 jedis+redisson+lettuce 三套客户端；Phase 0 核对依赖树/许可/体积；未通过则 Phase 1 不提供 redis 选项或推迟到 Phase 2）
    - 不添加 starter；不修改根 POM 依赖；不修改 `apm-agent` 系列。
 2. 运行依赖核对：
-   - `JAVA_HOME=D:\jdk17 mvn -pl apm-all-in-one -am dependency:tree`，确认无 `protobuf-java` 4.x、无 gRPC 版本漂移；确认 harness 未带入未预期的第三方依赖。
+   - `JAVA_HOME=D:\jdk17 mvn -pl apm-all-in-one -am dependency:tree`，确认无 `protobuf-java` 4.x、无 gRPC 版本漂移；确认 harness 未带入未预期的第三方依赖；核对 `agentscope-extensions-redis`（如引入）的传递依赖与版本仲裁。
    - `JAVA_HOME=D:\jdk mvn -pl apm-agent/apm-agent-all -am dependency:tree`，确认 Agent 依赖树不变。
    - 对比构建前后 `apm-all-in-one/target/apm-all-in-one-1.0.0-SNAPSHOT.jar` 体积与启动日志。
 3. 编写最小离线/联调验证（可用临时 Java 类或新增最小测试类，不提交任何密钥）：
    - 用 `AiProperties.Llm` 构造 `OpenAIChatModel` 与 `GenerateOptions`，验证 URL 拼接（当前 DashScope 兼容端点 + 本地自定义端点两种形态）。
-   - 按 Phase 1 的关闭项构造 `HarnessAgent`（自定义 Toolkit + 6 个只读工具 + `InMemoryAgentStateStore` + 只读模式关闭项），验证不落盘、不产生额外 LLM 调用、工具列表正确。
+   - 按 Phase 1 的关闭项构造 `HarnessAgent`（自定义 Toolkit + 6 个只读工具 + 只读模式关闭项），分别验证 `stateStore=memory`（无落盘、无额外工具/调用）与 `stateStore=json-file`（仅写入指定目录，不写 `~/.agentscope/state`）。
+   - 验证 `sandbox=none` 不调用 Docker；在 Docker 可用环境验证 `sandbox=docker`（`DockerFilesystemSpec` 镜像配置、容器生命周期清理、不可用时受控失败）。
+   - 如资源允许，验证 `stateStore=redis`（`RedisAgentStateStore` 连接、`apm:agentscope:` 前缀、隔离、close、不可用降级）；Redis/密码使用本地临时环境，不提交配置或密钥。
    - 以环境变量 `DASHSCOPE_API_KEY`（或当前本地运行配置）调用一次真实模型：验证 tool schema 发送、tool call 返回、最终文本、`usage` 字段。
    - 验证 `HarnessAgent.streamEvents` 事件序列；记录 `ModelCallEndEvent.getUsage()` 数值与端点返回 `usage` 对照。
    - 逐项验证 `temperature/maxTokens/topP/frequencyPenalty/presencePenalty/seed/stop/top_k/extraBody` 的映射；`topK=0/extraBody=""` 不发送多余字段。
    - 如果 Jackson 2.20.2 报错：在 `apm-server/pom.xml` 的 `dependencyManagement` 临时覆盖 Jackson 2 到 2.21.1，重启并回归 `/api/traces`、`/api/logs`、OpenSearch 写入/查询、AI 现有接口。
 4. 输出 Phase 0 决策记录到 `docs/agentscope-java-integration-design.md`（更新验证结果），并决定是否进入 Phase 1：
-   - **通过**：Jackson 2.20.2 兼容（或 2.21.1 覆盖后 OpenSearch 回归通过），HarnessAgent 只读装配/工具调用/usage/参数映射满足要求，fat jar 体积可接受。
+   - **通过**：Jackson 2.20.2 兼容（或 2.21.1 覆盖后 OpenSearch 回归通过），HarnessAgent 只读装配/工具调用/usage/参数映射满足要求，状态存储（`memory`/`json-file`，redis 视依赖核对结果）与 `none`/`docker` 沙箱结论明确，fat jar 体积可接受。
    - **不通过**：进入设计文档第六章 sidecar 评估；不把实验性依赖合入 `master`。
-   - 建议体积门槛：相对基线 fat jar 增幅与启动时间增量需在评审中明确接受（先记录实测值，不预设拍脑袋阈值）。
+   - 建议体积门槛：相对基线 fat jar 增幅与启动时间增量需在评审中明确接受（先记录实测值，不预设拍脑袋阈值）；`agentscope-extensions-redis` 若显著膨胀或冲突，则 Phase 1 下拉不提供 `redis`（仅 `memory`/`json-file`）并在 UI/文档说明，或推迟到 Phase 2。
 
 ### 阶段 1：只读分析引擎接入（2–4 人日 + 回归 1–2 人日）
 
 #### 1. 配置与开关
 
-1. `AiProperties` 增加 `engine` 字段（`apm.ai.engine`）：
-   - 取值 `legacy`（默认）/ `agentscope`；未知值回退 `legacy` 并 warn。
+1. `AiProperties` 增加字段：
+   - `engine`（`apm.ai.engine`）：`legacy`（默认）/ `agentscope`；未知值回退 `legacy` 并 warn。
+   - `agentscope`（`apm.ai.agentscope.*`，仅 `engine=agentscope` 时生效）：
+     - `stateStore`（`apm.ai.agentscope.state-store`）：`memory`（默认）| `json-file` | `redis`；未知值回退 `memory` 并 warn。
+     - `stateStorePath`（`apm.ai.agentscope.state-store-path`）：`json-file` 根目录，默认 `./data/agentscope/state`（校验非空、规范化为绝对路径；默认目录加入 `.gitignore`，禁止配置为仓库源码目录或系统敏感目录）。
+     - `redisHost`（默认 `127.0.0.1`）、`redisPort`（默认 `6379`）、`redisDatabase`（默认 `0`）、`redisPassword`（默认空，密钥字段，仅来自 `SecretStore`/环境变量 `APM_AGENTSCOPE_REDIS_PASSWORD`）。
+     - `sandbox`（`apm.ai.agentscope.sandbox`）：`none`（默认）| `docker`；未知值回退 `none` 并 warn。
+     - `sandboxImage`（`apm.ai.agentscope.sandbox-image`）：Docker 镜像，默认 `ubuntu:22.04`。
 2. `application.yml` 的 `apm.ai` 下增加注释/默认值：
    ```yaml
    ai:
      enabled: true
      engine: legacy   # legacy | agentscope（系统设置页与配置文件均可修改；重启生效）
+     agentscope:
+       # 仅 engine=agentscope 时生效
+       stateStore: memory          # memory | json-file | redis
+       stateStorePath: ./data/agentscope/state   # 仅 json-file 使用
+       redisHost: 127.0.0.1        # 仅 redis 使用
+       redisPort: 6379
+       redisDatabase: 0
+       redisPassword: "${APM_AGENTSCOPE_REDIS_PASSWORD:}"  # 密钥，禁止提交真实值
+       sandbox: none               # none | docker
+       sandboxImage: ubuntu:22.04  # 仅 docker 使用
    ```
    保留现有 `llm.*`、`cache.*`、`analysis.agent.*` 配置；首版复用 `llm.timeoutMs`、`llm.maxTokens`、`analysis.agent.maxSteps`、`maxToolCallsPerStep`、`maxToolResultChars`、`maxDurationMs`。
-3. **配置双入口（页面 + 配置文件）**——所有新增 `apm.ai.*` 配置项都必须按此链路接入：
+3. **配置双入口（页面 + 配置文件）**——所有新增 `apm.ai.*` 配置项（含 `apm.ai.agentscope.*`）都必须按此链路接入：
    - `SystemConfigService`（`apm-server-core`）：
-     - 增加 `@Value("${apm.ai.engine:legacy}") private String aiEngine;`。
-     - `buildAiSection()` 在 `ai` 节点下写入 `engine`（与 `enabled`/`llm` 等并列）；`ensureSection`/新增 `ensureAiEngineField()` 兼容旧 `system-config.json`（缺失时用当前默认值补齐并保存，参考 `ensureAiLlmFields`/`ensureAiAutonomy`）。
-     - 新增 `normalizeEngine()`：仅允许 `legacy`/`agentscope`（去空白），未知值归一化为 `legacy` 并记录不含密钥的 warn；在 `init()`、`updateConfig()`、`updateAll()` 的 AI 归一化流程调用。
-     - `GET /api/config`、`GET /api/config/ai` 返回 `ai.engine`；`PUT /api/config`、`PUT /api/config/ai` 接收 `ai.engine` 并保存到 `system-config.json`（非密钥字段，明文保存）。
-   - `SystemConfigEnvironmentPostProcessor`：增加 `putScalar(props, "apm.ai.engine", ai.get("engine"));`，把 JSON 中的 `ai.engine` 注入为 Spring 属性 `apm.ai.engine`；优先级保持 **系统属性/环境变量 > `system-config.json` > `application.yml`**。
-   - `SystemSettings.vue`（AI 配置页）：新增“分析引擎”配置项（`config.ai.engine`），使用**下拉选择（`<a-select>`）**而非单选按钮，选项为 `legacy`（默认，现有 `LlmClient`/`AnalysisAgent`）与 `agentscope`（只读分析走 `HarnessAgent`，失败自动回退 `legacy`），显示对应中文说明；默认配置与 `loadConfig()` 补齐 `engine: 'legacy'`；保存随现有 `PUT /api/config` 提交；字段提示“保存后重启生效；不改变自动化阶段权限；不可用时自动回退 legacy”。密钥仍仅显示脱敏值。
-   - 配置文件修改：`application.yml` 中 `apm.ai.engine` 为默认值（`system-config.json` 无同名覆盖时生效）；直接编辑 `system-config.json` 的 `ai.engine` 与页面保存等价；环境变量/系统属性优先。页面保存后重启生效（与现有配置一致）。
-   - 后续 Phase 2/3 新增的任何 AgentScope 配置（如状态存储、harness 能力开关）同样必须同步 `AiProperties`、`application.yml`、`SystemConfigService`、`SystemConfigEnvironmentPostProcessor`、`SystemSettings.vue` 与文档，不得只做单一入口。
+     - 增加 `@Value` 默认值：`apm.ai.engine` 以及 `apm.ai.agentscope.stateStore/stateStorePath/redisHost/redisPort/redisDatabase/sandbox/sandboxImage`；`ai.agentscope.redisPassword` 走 `SecretStore`（key `ai.agentscope.redisPassword`，环境变量 `APM_AGENTSCOPE_REDIS_PASSWORD` 优先），不写 JSON 明文、GET 返回脱敏值。
+     - `buildAiSection()` 写入 `ai.engine` 与嵌套 `ai.agentscope` 对象；新增 `ensureAiEngineField()`/`ensureAiAgentscopeFields()` 兼容旧 `system-config.json`（缺失时用当前默认值补齐并保存，参考 `ensureAiLlmFields`/`ensureAiAutonomy`）。
+     - 归一化：`normalizeEngine()` 仅允许 `legacy`/`agentscope`；`normalizeAgentscope()` 将非法 `stateStore` 归一化为 `memory`、非法 `sandbox` 归一化为 `none`、port 1–65535、database ≥0、路径/镜像非空并回退默认，均记录不含密钥的 warn；当 `redis` 扩展不可用时把 `stateStore` 归一化为 `memory` 并 warn；在 `init()`、`updateConfig()`、`updateAll()` 调用。
+     - `GET /api/config`、`GET /api/config/ai` 返回 `ai.engine` 与 `ai.agentscope`（`redisPassword` 脱敏）；`PUT /api/config`、`PUT /api/config/ai` 接收并保存到 `system-config.json`。
+   - `SystemConfigEnvironmentPostProcessor`：增加 `apm.ai.engine` 与 `apm.ai.agentscope.*` 映射（`sandbox`、`stateStore`、`stateStorePath`、`redisHost/Port/Database`、`sandboxImage`；`redisPassword` 只从 SecretStore/环境变量注入，不从 JSON 读取），优先级保持 **系统属性/环境变量 > `system-config.json` > `application.yml`**。
+   - `SystemSettings.vue`（AI 配置页）：
+     - “分析引擎”使用**下拉选择（`<a-select>`）**，选项 `legacy`（默认，现有 `LlmClient`/`AnalysisAgent`）与 `agentscope`（只读分析走 `HarnessAgent`，失败自动回退 `legacy`）。
+     - **仅当 `config.ai.engine === 'agentscope'` 时**联动显示“状态存储”和“沙箱”两个下拉选择：
+       - 状态存储 `<a-select>`：`memory`（内存，默认，无落盘）/ `json-file`（本地文件）/ `redis`（Redis）；选择 `json-file` 显示目录输入（`stateStorePath`）；选择 `redis` 显示 host/port/database/密码输入（密码使用 password 控件、占位/脱敏显示）。若 Phase 0 决定不引入 Redis 扩展，则下拉不展示 `redis` 选项并注明原因。
+       - 沙箱 `<a-select>`：`none`（关闭，默认）/ `docker`（Docker 隔离）；选择 `docker` 显示镜像输入（`sandboxImage`）。
+     - 默认配置与 `loadConfig()` 补齐 `engine: 'legacy'` 和 `agentscope` 对象（含嵌套/子字段默认值）；切换回 `legacy` 时保留已保存值但不生效、UI 隐藏相关项；保存时随现有 `PUT /api/config` 提交；提示“保存后重启生效；状态存储/沙箱不改变自动化阶段权限；docker 需宿主机可用 Docker CLI；redis 密码加密保存并仅显示脱敏值”。
+   - 配置文件修改：`application.yml` 中 `apm.ai.engine`、`apm.ai.agentscope.*` 为默认值（`system-config.json` 无同名覆盖时生效）；直接编辑 `system-config.json` 的 `ai.engine` / `ai.agentscope.*` 与页面保存等价；环境变量/系统属性优先。页面保存后重启生效（与现有配置一致）。
+   - 后续 Phase 2/3 新增的任何 AgentScope 配置（如 harness 能力开关）同样必须同步 `AiProperties`、`application.yml`、`SystemConfigService`、`SystemConfigEnvironmentPostProcessor`、`SystemSettings.vue` 与文档，不得只做单一入口。
 4. `AiConfig`：
    - 保持 `@AutoConfiguration` + `@ConditionalOnProperty(prefix="apm.ai", name="enabled", havingValue="true")`。
-   - 仅在 `apm.ai.engine=agentscope` 时创建 AgentScope 相关 Bean（如 `AgentScopeModelFactory`、`AgentScopeAnalysisEngine`）；默认 legacy 时不加载/不初始化 AgentScope 运行路径。
+   - 仅在 `apm.ai.engine=agentscope` 时创建 AgentScope 相关 Bean（如 `AgentScopeModelFactory`、`AgentScopeResourceFactory`、`AgentScopeAnalysisEngine`）；默认 legacy 时不加载/不初始化 AgentScope 运行路径。
    - 不引入 starter 自动配置；避免与 `AiConfig` 重复 Bean。
 
 #### 2. 引擎抽象与路由
@@ -187,9 +222,10 @@
   - **请求级边界**：为每次分析请求创建新的 `ReadOnlyTools`（绑定当前时间窗、service、keyword、maxLogsPerRequest），确保工具不能越过请求窗口；通过 `RuntimeContext` 放入本次请求的 `RunCollector`，用于记录 `AnalysisStep` 和累计工具调用次数。
   - 总工具调用上限保护：AgentScope 若无法直接约束“每轮工具调用数”，在适配器层按 `maxSteps * maxToolCallsPerStep` 设置总上限，超限返回 error block 并停止继续执行，保证不会无限取数。
 - `AgentScopeAnalysisEngine.java`
-  - 每次 `analyze` 创建独立只读 `RunCollector` 与只读 `ReadOnlyTools`/`Toolkit`（仅注册 6 个 `ReadOnlyAgentTool`），**每次请求构造 `HarnessAgent`**：
+  - 每次 `analyze` 创建独立只读 `RunCollector` 与只读 `ReadOnlyTools`/`Toolkit`（仅注册 6 个 `ReadOnlyAgentTool`），**每次请求构造 `HarnessAgent`**；状态存储与沙箱后端从 `AiProperties.Agentscope` 读取并按 `apm.ai.engine=agentscope` 生效：
     ```java
-    HarnessAgent.builder()
+    AgentStateStore stateStore = stateStoreFactory.create(props); // memory(默认) -> JsonFile(指定目录) -> Redis(扩展可用时)
+    HarnessAgent.Builder builder = HarnessAgent.builder()
         .name("apm-analysis-agent")
         .description("APM read-only analysis agent")
         .sysPrompt(analysisPrompt)
@@ -199,7 +235,7 @@
         .generateOptions(generateOptions)
         .modelExecutionConfig(executionConfig)
         .toolExecutionConfig(executionConfig)
-        .stateStore(new InMemoryAgentStateStore())
+        .stateStore(stateStore)     // 不再无条件 new InMemoryAgentStateStore()
         .workspace(emptyWorkspaceDir) // 仅占位；不注入 AGENTS.md/上下文
         // ---- Phase 1 只读/无副作用关闭项 ----
         .disableFilesystemTools()
@@ -217,10 +253,21 @@
         .disableDefaultWorkspaceSkills()
         .disableDynamicSkills()
         .skillsEnabled(false)
-        .enableAgentTracingLog(false)
-        .build();
+        .enableAgentTracingLog(false);
+    if ("docker".equals(props.getAgentscope().getSandbox())) {
+        // 构造器/参数以 Phase 0 核实的 DockerFilesystemSpec 为准；仅作为 filesystem/workspace 隔离后端
+        builder.filesystem(DockerFilesystemSpec.builder()
+            .image(props.getAgentscope().getSandboxImage())
+            .build());
+    }
+    HarnessAgent agent = builder.build();
     ```
-    - 不启用 plan mode、sandbox、MCP、skills、subagents、memory/consolidation。
+    - 状态存储说明：
+      - `memory`（默认）：每次分析请求新建 `InMemoryAgentStateStore`，不写 `~/.agentscope/state`，不创建 workspace 文件。
+      - `json-file`：`new JsonFileAgentStateStore(Paths.get(stateStorePath))`，仅写用户配置目录（默认 `./data/agentscope/state`，校验非空/绝对路径/禁止仓库源码目录与系统敏感目录，目录加入 `.gitignore`）；失败时回退 `memory` 并告警（不静默写到默认 `~/.agentscope/state`）。
+      - `redis`（仅 Phase 0 核对通过后提供）：使用 `RedisAgentStateStore`（`agentscope-extensions-redis:2.0.5`）+ `redisHost/Port/Database/Password`，key 前缀 `apm:agentscope:`，按 `(userId, sessionId)` 隔离；连接/初始化失败时回退 `memory` 并告警，不影响本次只读分析。
+    - 沙箱说明：默认 `none` 不配置 `SandboxFilesystemSpec`、不调用 Docker；`docker` 时通过 `HarnessAgent.builder().filesystem(...)` 挂载 `DockerFilesystemSpec`（镜像 `sandboxImage`，默认 `ubuntu:22.04`，要求宿主机 `docker` CLI 可用），仅作为文件系统/工作区隔离后端；`disableShellTool()/disableFilesystemTools()` 等关闭项保持不变，**不会因此开放 shell、文件写工具或 Git 写权限**；Docker 不可用/启动失败时按受控失败回退 Legacy（不静默改用本机可写文件系统）。
+    - 不启用 plan mode、MCP、skills、subagents、memory/consolidation。
     - `RuntimeContext` 传入本轮唯一 `sessionId`（如 `analysis-<uuid>`）与 `userId`（如 `"apm-analysis"`），请求结束即丢弃，不跨请求复用。
   - 用 `harnessAgent.streamEvents(messages, runtimeContext)` 启动，收集：
     - `ModelCallEndEvent`：累加 `ChatUsage` 到 `TokenUsage`（见下）。
@@ -263,16 +310,15 @@
 ### 阶段 2：对话查询与会话状态（2–4 人日，后续）
 
 - 评估将 `ConversationQueryEngine` 的翻译/查询路径接入 HarnessAgent 与只读查询工具；保留当前 `/api/ai/query` 字段结构。
+- 状态存储：Phase 1 已提供 `memory`（默认）/ `json-file` /（按核对结果）`redis` 配置；Phase 2 将其用于**跨轮/会话恢复**，补齐 `RuntimeContext` 的 `userId`/`sessionId` 来源、按 `(userId, sessionId)` 严格隔离（禁止 GLOBAL 共享）、key 前缀 `apm:agentscope:`、重启恢复、磁盘清理策略与 Redis 不可用降级；`AgentStateStore` 仍不允许缓存敏感数据或替代 `AiResultCache` 语义。
 - 逐步启用 Harness 能力（按需逐项评审，不一次性全开）：
-  - `AgentStateStore`：Phase 1 的 `InMemoryAgentStateStore` 升级为 `JsonFileAgentStateStore`（单进程/开发）或 `RedisAgentStateStore`（需新增 `agentscope-extensions-redis`，评估 Jedis/现有 Redis 基础设施与版本冲突）；key 前缀 `apm:agentscope:`，严格按 `(userId, sessionId)` 隔离，禁止 GLOBAL 共享。
-  - 会话状态/transcript（先验证不落敏感日志与磁盘清理策略）；如启用 memory/compaction/consolidation，相关额外 LLM 调用必须计入 Token 统计或配置关闭。
-- 明确 `RuntimeContext` 的 `userId`/`sessionId` 来源；验证用户/会话隔离、重启恢复、Redis 不可用降级。
+  - 会话状态/transcript（先验证不落敏感日志与磁盘/Redis 数据清理策略）；如启用 memory/compaction/consolidation，相关额外 LLM 调用必须计入 Token 统计或配置关闭。
 - 保留已有 `AiResultCache` 语义；新增状态存储不得缓存敏感数据。
 
 ### 阶段 3：修复 Agent 增强（3–5 人日，后续）
 
 - 保持 `FixController`/`CodeAgentService`/`FixPipeline` 现有执行链不变；HarnessAgent 仅作为提案生成/代码检索增强（可评估 Harness 的 workspace 只读上下文、plan mode、skills 作为只读知识源），产物仍为标准 `FixProposal`，由 `FixPipeline` 做路径校验、补丁匹配、编译门禁、commit/push。
-- 不向 AgentScope/HarnessAgent 暴露 Git 写权限、shell、任意命令执行；可选沙箱仅作为独立实验单独评审；即使启用 workspace/filesystem 工具也必须限制为只读工作区与路径白名单。
+- 沙箱 `none|docker` 在 Phase 1 已作为可选 filesystem/workspace 隔离后端配置；Phase 3 仍不向 AgentScope/HarnessAgent 暴露 Git 写权限、shell、任意命令执行；任何额外工具或 workspace 写能力都必须单独评审，限制为只读工作区与路径白名单，且默认保持关闭。
 - 必须受 `ai.autonomy.stage` 与 `apm.fix.enabled` 双重门禁；默认保持关闭。
 
 ### 阶段 4：生产加固（可选，另计）
@@ -287,6 +333,8 @@
 
 - [ ] `apm-server-ai` 依赖树含 `agentscope-core:2.0.5`、`agentscope-harness:2.0.5` 与 `agentscope-extensions-model-openai:2.0.5`，无 `protobuf-java` 4.x；gRPC/protobuf 版本未变化；harness 仅新增自身 jar（或差异有说明）。
 - [ ] `HarnessAgent` 按 Phase 1 只读关闭项构建成功，不创建/写入 workspace 或 `~/.agentscope/state`，不注册内置工具、不产生额外 LLM 调用。
+- [ ] 状态存储后端结论明确：`memory`（无落盘）与 `json-file`（仅写指定目录）通过；`redis` 仅在 `agentscope-extensions-redis` 依赖/体积/冲突核对通过并验证 key 前缀、`(userId, sessionId)` 隔离与降级后提供，否则 Phase 1 下拉不提供 `redis` 并记录原因。
+- [ ] 沙箱结论明确：`none` 不调用 Docker；`docker` 验证镜像配置、容器生命周期清理、不挂载敏感宿主机目录、不可用时受控失败。仅作为 filesystem/workspace 隔离后端，不开放 shell/写工具。
 - [ ] `apm-agent` 16 模块仍可用 JDK 8 构建（`JAVA_HOME=D:\jdk mvn -pl apm-agent/apm-agent-all -am package -DskipTests`），依赖树不含 AgentScope。
 - [ ] Server 12 模块在 JDK 17 下构建成功，fat jar 可启动；记录 jar 体积/启动时间/许可证清单。
 - [ ] 当前模型端点真实调用通过：原生 tool calling、最终结果解析、`usage` 采集、`stop/top_k/extraBody` 行为有结论。
@@ -298,7 +346,11 @@
 - [ ] `apm.ai.engine=agentscope` + `stage=readonly`：
   - [ ] 生成 demo-app 错误日志后，`POST /api/ai/analyze` 返回 200，包含 `rootCause/suggestions/evidence/errorClusters/totalErrors/model/cached/agentUsed/toolCallCount/steps/tokenUsage`，结构与旧版一致。
   - [ ] `steps` 中工具名限 6 个只读工具；参数/观察截断生效；`toolCallCount` 不超上限；`HarnessAgent` 未暴露 filesystem/shell/web/memory/plan/subagent/skill 等内置工具。
-  - [ ] 运行后工作目录与用户目录不出现 `.agentscope` 状态/转录/记忆文件；无额外 LLM 调用漏计。
+  - [ ] 默认 `state-store=memory` 下，运行后工作目录与用户目录不出现 `.agentscope` 状态/转录/记忆文件；无额外 LLM 调用漏计。
+  - [ ] 切换 `state-store=json-file`：状态只写入配置的 `state-store-path` 目录，不写 `~/.agentscope/state`；目录无效/不可写时回退 `memory` 并告警，不中断只读分析。
+  - [ ] 如提供 `state-store=redis`：验证 `apm:agentscope:` key 前缀、按 `(userId, sessionId)` 隔离、Redis 不可用时回退 `memory` 并告警；`/api/config` 密码脱敏且不出现在日志。
+  - [ ] 切换 `sandbox=docker`：`filesystem` 走 Docker 隔离，仍不出现 shell/filesystem 写工具；Docker CLI/镜像不可用时回退 Legacy 并告警，不静默改用本机可写文件系统；`sandbox=none` 不调用 Docker。
+  - [ ] `steps` 中工具名限 6 个只读工具；参数/观察截断生效；`toolCallCount` 不超上限；`HarnessAgent` 未暴露 filesystem/shell/web/memory/plan/subagent/skill 等内置工具。
   - [ ] 第二次相同请求命中缓存：`cached=true`、`tokenUsage` 为 0，`/api/ai/token-stats` 记录 `cacheHit=true`。
   - [ ] `/api/ai/token-stats` 的 `analysis` 记录 Token 累加与多轮调用次数合理（与端点 usage 对照）。
   - [ ] `GET /api/ai/test`、`POST /api/ai/query` 行为不变。
@@ -307,7 +359,12 @@
   - [ ] 系统设置页：AI 配置页以**下拉选择**（`<a-select>`）显示并可修改“分析引擎”；保存后 `system-config.json` 写入 `ai.engine`，`GET /api/config`/`GET /api/config/ai` 返回该值，重启后生效（legacy ↔ agentscope）。
   - [ ] 配置文件：`application.yml` 修改 `apm.ai.engine` 在无 `system-config.json` 同名覆盖时生效；直接编辑 `system-config.json` 的 `ai.engine` 与页面保存等价；环境变量/系统属性优先于两者。
   - [ ] 非法值（如 `foo`）经页面保存或配置文件加载后归一化为 `legacy` 并记录 warn，不影响 `/api/ai/analyze`。
-  - [ ] 所有新增配置项（Phase 1 为 `apm.ai.engine`）在页面与配置文件中名称/结构一致，密钥仍脱敏且不落日志。
+  - [ ] `agentscope` 专属配置双入口：
+    - [ ] 页面选中 `agentscope` 后联动显示“状态存储”（`memory`/`json-file`/`redis` 或按 Phase 0 结论裁剪）与“沙箱”（`none`/`docker`）下拉；切换回 `legacy` 时隐藏且不生效，已保存值保留。
+    - [ ] 选择 `json-file` 显示目录输入（`stateStorePath`）；选择 `redis` 显示 host/port/database/密码（密码脱敏、不落明文 JSON）；选择 `docker` 显示镜像输入（`sandboxImage`）。
+    - [ ] `application.yml` / 直接编辑 `system-config.json` 的 `apm.ai.agentscope.*`（或 `ai.agentscope.*`）与页面保存等价；优先级仍为系统属性/环境变量 > `system-config.json` > `application.yml`。
+    - [ ] 非法 `stateStore`/`sandbox`、越界 port、非法 database、空路径/镜像均归一化到安全默认（`memory`/`none`）并记录不含密钥的 warn；`redis` 扩展不可用时 `stateStore` 归一化为 `memory`。
+    - [ ] 所有新增配置项在页面、`application.yml`、`system-config.json` 中名称与结构一致，密钥仍脱敏且不落日志。
 - [ ] 阶段门禁验证：`ai.autonomy.stage=off` 时禁用 AI；`readonly`/`confirm-fix`/`auto-fix`/`autonomous` 不改变只读分析边界；`apm.fix.enabled=false` 时 `/api/ai/fix/*` 不启用。
 - [ ] 存储/上报回归：默认 OpenSearch 模式下 `/api/traces`、`/api/traces/{id}`、`/api/logs`、`/api/metrics`、`/api/topology`、demo gRPC 上报、Redis setget 正常；H2 模式启动与 `/h2-console/` 正常。
 - [ ] 浏览器 UI 手工走查 AI 相关页面，含系统设置页修改并保存“分析引擎”；`/api/config` 仍脱敏返回。
@@ -339,12 +396,14 @@ mvn -f demo-app/pom.xml package -DskipTests
 | 事件流/Token 统计缺失 | `ModelCallEndEvent` 不产出或漏计 | 增加 `Model` 包装层记录 `ChatResponse.getUsage()`；以真实端点对照验收 | Phase 0/1 |
 | 依赖体积/许可 | fat jar 明显膨胀或存在不可接受许可证 | 记录清单；只使用 core + harness + openai 扩展，不引入 starter/可选扩展；必要时排除未使用传递依赖或退回 sidecar | Phase 0 |
 | 超时/并发 | 请求长期阻塞、线程池耗尽 | 模型调用层超时 + 外层 `maxDurationMs` + 并发限制；超时回退 Legacy | Phase 1 压测/冒烟 |
-| 配置双入口不一致/优先级误用 | 页面保存的值覆盖 `application.yml` 导致 yml 修改看似无效；非法值导致引擎误切；页面/JSON/yml 字段名不一致 | 页面、`system-config.json`、`application.yml` 均经 `SystemConfigService` 校验归一化（非法值回退 `legacy` 并 warn）；`SystemConfigEnvironmentPostProcessor` 注入 `apm.ai.engine`；UI 提示重启生效与优先级；验收覆盖页面/yml/JSON/环境变量四条路径 | Phase 1 验收 |
+| 配置双入口不一致/优先级误用 | 页面保存的值覆盖 `application.yml` 导致 yml 修改看似无效；非法值导致引擎误切；页面/JSON/yml 字段名不一致 | 页面、`system-config.json`、`application.yml` 均经 `SystemConfigService` 校验归一化（非法值回退 `legacy` 并 warn）；`SystemConfigEnvironmentPostProcessor` 注入 `apm.ai.engine` 与 `apm.ai.agentscope.*`；UI 提示重启生效与优先级；验收覆盖页面/yml/JSON/环境变量四条路径 | Phase 1 验收 |
+| 状态存储落盘/泄漏 | 默认分析写出 `.agentscope`/`~/.agentscope/state` 或 workspace 文件；`json-file` 路径配置到源码目录；`redis` 引入三套客户端导致 fat jar 膨胀/冲突或不可用阻塞分析；状态跨用户串读 | 默认 `memory` 且每请求新建；`json-file` 路径规范化/黑名单校验并加入 `.gitignore`；`redis` 仅在 Phase 0 依赖/体积/冲突核对通过后开放（否则下拉不提供），失败回退 `memory` 并 warn；严格 `(userId, sessionId)` 隔离与 `apm:agentscope:` 前缀；密码走 `SecretStore`/环境变量且脱敏 | Phase 0/1 |
+| 沙箱启用/不可用导致越权或阻塞 | `docker` 配置后意外开放 shell/写文件工具，或 Docker 不可用/容器残留/挂载敏感目录；`none` 仍调用 Docker | 沙箱仅作为 `HarnessAgent.filesystem(...)` 隔离后端，Phase 1 关闭项与 6 个只读工具白名单不变；`none` 不创建 spec/不调用 Docker；`docker` 校验镜像、清理容器、不挂载敏感宿主机目录；不可用受控失败回退 Legacy 并 warn | Phase 0/1 |
 | 密钥泄漏 | 日志/异常出现密钥或请求头 | 禁止输出密钥；检查 AgentScope/Harness debug/trace 日志；关闭 `enableAgentTracingLog`；`/api/config` 保持脱敏 | Phase 1 安全自查 |
 
 **回滚策略**：
 
-- 运维回滚：通过系统设置页或配置文件将 `apm.ai.engine` 改回 `legacy` 并重启，即回到现有 `LlmClient`/`AnalysisAgent` 路径；无需数据迁移。
+- 运维回滚：通过系统设置页或配置文件将 `apm.ai.engine` 改回 `legacy` 并重启，即回到现有 `LlmClient`/`AnalysisAgent` 路径；无需数据迁移。状态存储出问题时可将 `apm.ai.agentscope.state-store` 改回 `memory`、沙箱出问题时将 `apm.ai.agentscope.sandbox` 改回 `none` 并重启，同样即时生效且不影响 Legacy；`json-file` 数据目录可按需清理，`redis` key 可统一按 `apm:agentscope:` 前缀清理。
 - 代码回滚：AgentScope 依赖只位于 `apm-server-ai/pom.xml`，回退该模块及新增 `agentscope` 包即可，不影响 Agent/common/protocol。
 - 如 Phase 0 决策门失败或生产出现不可控问题，回到设计文档第六章 sidecar 方案评估，不继续在 `master` 累积实验代码。
 
@@ -356,7 +415,7 @@ mvn -f demo-app/pom.xml package -DskipTests
 | --- | --- | --- |
 | 第 1–2 天 | Phase 0 依赖/HarnessAgent 只读装配/模型验证 spike | 依赖树、Harness 关闭项与无落盘断言、模型参数/事件结论、体积/许可记录、Go/No-Go 决策 |
 | 第 3–5 天 | Phase 1 引擎抽象、模型工厂、HarnessAgent 只读装配、工具适配、Prompt | `AiEngine`/`Router`/AgentScope 核心代码可编译 |
-| 第 6–7 天 | Token 统计、超时回退、配置开关（`apm.ai.engine`：`AiProperties` + `application.yml` + `SystemConfigService` + `SystemConfigEnvironmentPostProcessor` + `SystemSettings.vue` 页面与配置文件双入口；非法值归一化）、日志脱敏 | 端到端 `/api/ai/analyze` 可切换，页面与配置文件均生效 |
+| 第 6–7 天 | Token 统计、超时回退、配置开关（`apm.ai.engine` 与 `apm.ai.agentscope.state-store/state-store-path/redis-*/sandbox/sandbox-image`：`AiProperties` + `application.yml` + `SystemConfigService` + `SystemConfigEnvironmentPostProcessor` + `SystemSettings.vue` 页面与配置文件双入口；非法值归一化）、日志脱敏 | 端到端 `/api/ai/analyze` 可切换，页面与配置文件均生效，状态存储/沙箱选项可用 |
 | 第 8–9 天 | 手工回归（OpenSearch/H2、gRPC、UI、Token/缓存、异常回退）与文档 | 验收通过，提交 PR |
 | 后续 | Phase 2（2–4 人日）、Phase 3（3–5 人日） | 按阶段评审决定 |
 
