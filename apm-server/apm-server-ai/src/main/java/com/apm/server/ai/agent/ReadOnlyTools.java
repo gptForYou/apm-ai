@@ -7,7 +7,7 @@ import com.apm.common.model.TraceDTO;
 import com.apm.server.storage.spi.JvmMetricStorage;
 import com.apm.server.storage.spi.LogStorage;
 import com.apm.server.storage.spi.TraceStorage;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;

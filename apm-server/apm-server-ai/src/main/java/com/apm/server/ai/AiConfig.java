@@ -6,15 +6,15 @@ import com.apm.server.storage.spi.LogStorage;
 import com.apm.server.storage.spi.TraceStorage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
 
 /**
  * AI module Spring configuration.
  * Only activates when apm.ai.enabled=true.
  */
-@Configuration
+@AutoConfiguration
 @ConditionalOnProperty(prefix = "apm.ai", name = "enabled", havingValue = "true")
 public class AiConfig {
 

@@ -11,7 +11,7 @@
     </parent>
 
     <artifactId>apm-protocol</artifactId>
-    <name>APM Protocol</name>
+    <name>apm-ai Protocol</name>
     <description>Protobuf definitions and gRPC stubs</description>
 
     <dependencies>

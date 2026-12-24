@@ -12,7 +12,7 @@
     </parent>
 
     <artifactId>apm-agent-all</artifactId>
-    <name>APM Agent All</name>
+    <name>apm-ai Agent All</name>
     <description>Shaded single jar for -javaagent usage</description>
 
     <dependencies>

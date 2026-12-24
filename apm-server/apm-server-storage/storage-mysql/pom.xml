@@ -12,7 +12,7 @@
     </parent>
 
     <artifactId>storage-mysql</artifactId>
-    <name>APM Storage MySQL</name>
+    <name>apm-ai Storage MySQL</name>
     <description>MySQL storage implementation (Phase 1 skeleton)</description>
 
     <dependencies>
@@ -30,7 +30,7 @@
             <artifactId>spring-boot-starter-jdbc</artifactId>
         </dependency>
         <dependency>
-            <groupId>com.fasterxml.jackson.core</groupId>
+            <groupId>tools.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
         </dependency>
     </dependencies>

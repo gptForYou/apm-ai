@@ -12,7 +12,7 @@
     </parent>
 
     <artifactId>storage-opensearch</artifactId>
-    <name>APM Storage OpenSearch</name>
+    <name>apm-ai Storage OpenSearch</name>
     <description>OpenSearch storage: BM25 full-text (Trace/Log/JVM metrics), AI RAG foundation</description>
 
     <dependencies>

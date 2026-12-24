@@ -12,7 +12,7 @@
     </parent>
 
     <artifactId>plugin-beetlsql</artifactId>
-    <name>APM Agent Plugin - BeetlSQL</name>
+    <name>apm-ai Agent Plugin - BeetlSQL</name>
     <description>Intercept BeetlSQL BaseSQLExecutor CRUD to create Exit Span</description>
 
     <dependencies>

@@ -7,7 +7,7 @@ import com.apm.common.model.TopologyDTO;
 import com.apm.server.storage.spi.TraceStorage;
 import org.springframework.stereotype.Component;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;

@@ -11,7 +11,7 @@
     </parent>
 
     <artifactId>apm-common</artifactId>
-    <name>APM Common</name>
+    <name>apm-ai Common</name>
     <description>Shared models and utilities</description>
 
     <dependencies>

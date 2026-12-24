@@ -14,7 +14,7 @@
     <groupId>com.apm</groupId>
     <artifactId>demo-app</artifactId>
     <version>1.0.0</version>
-    <name>APM Demo App</name>
+    <name>apm-ai Demo App</name>
     <description>示例 Spring MVC 应用，用于验证 APM Agent 链路追踪</description>
 
     <properties>

@@ -12,7 +12,7 @@
     </parent>
 
     <artifactId>plugin-jvm-metrics</artifactId>
-    <name>APM Agent Plugin - JVM Metrics</name>
+    <name>apm-ai Agent Plugin - JVM Metrics</name>
     <description>Collect JVM runtime metrics (CPU, memory, GC, thread, class, disk) via JMX and report to server</description>
 
     <dependencies>

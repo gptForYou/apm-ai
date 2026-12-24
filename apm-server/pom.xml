@@ -12,30 +12,32 @@
 
     <artifactId>apm-server</artifactId>
     <packaging>pom</packaging>
-    <name>APM Server</name>
+    <name>apm-ai Server</name>
+
+    <properties>
+        <maven.compiler.source>17</maven.compiler.source>
+        <maven.compiler.target>17</maven.compiler.target>
+    </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-dependencies</artifactId>
+                <version>${spring-boot.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
 
     <modules>
         <module>apm-server-storage/storage-spi</module>
         <module>apm-server-storage/storage-h2</module>
         <module>apm-server-storage/storage-mysql</module>
+        <module>apm-server-storage/storage-opensearch</module>
         <module>apm-server-core</module>
         <module>apm-server-ai</module>
         <module>apm-server-fix</module>
     </modules>
-
-    <profiles>
-        <!-- opensearch 存储模块需要 JDK 11+（opensearch-java），且 agent 构建依赖 JDK8 的 tools.jar，
-             二者无法在同一次全量构建中共存，故默认不参与 reactor，仅 -Dapm.opensearch=true 时激活。 -->
-        <profile>
-            <id>opensearch</id>
-            <activation>
-                <property>
-                    <name>apm.opensearch</name>
-                </property>
-            </activation>
-            <modules>
-                <module>apm-server-storage/storage-opensearch</module>
-            </modules>
-        </profile>
-    </profiles>
 </project>

@@ -1,10 +1,10 @@
 package com.apm.server.ai;
 
 import com.apm.server.ai.dto.TokenUsage;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -266,9 +266,7 @@ public class LlmClient {
                 log.warn("[LLM] extraBody must be a JSON object, ignored");
                 return;
             }
-            java.util.Iterator<String> names = extra.fieldNames();
-            while (names.hasNext()) {
-                String name = names.next();
+            for (String name : extra.propertyNames()) {
                 if (!RESERVED_BODY_FIELDS.contains(name)) {
                     body.set(name, extra.get(name));
                 }

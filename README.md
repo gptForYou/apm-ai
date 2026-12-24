@@ -1,6 +1,6 @@
-# APM
+# apm-ai
 
-轻量级分布式链路追踪与 APM 系统（含 AI 日志分析），采用 Java Agent + gRPC 上报 + Web UI 的整体架构，对标 SkyWalking 简化实现。
+apm-ai 是一个轻量级分布式链路追踪与 APM 系统（含 AI 日志分析），采用 Java Agent + gRPC 上报 + Web UI 的整体架构，对标 SkyWalking 简化实现。
 
 ## 特性
 
@@ -56,7 +56,7 @@
 
 ### 1. 构建
 
-要求：JDK 8、Maven 3.6+。
+要求：Server 构建与运行需 JDK 17；Agent 与 demo-app 最低 JDK 8（Agent 可用 JDK 8 单独构建）；Maven 3.6+。
 
 ```bash
 mvn clean package -DskipTests
@@ -66,7 +66,7 @@ mvn clean package -DskipTests
 - Agent：`apm-agent/apm-agent-all/target/apm-agent-all-1.0.0-SNAPSHOT.jar`
 - 服务端：`apm-all-in-one/target/apm-all-in-one-1.0.0-SNAPSHOT.jar`
 
-### 2. 启动服务端（默认 H2，零配置）
+### 2. 启动服务端（JDK 17；默认存储见 `application.yml`）
 
 ```bash
 java -jar apm-all-in-one/target/apm-all-in-one-1.0.0-SNAPSHOT.jar
@@ -133,7 +133,7 @@ apm.report_interval_ms=1000
 
 ## 存储切换
 
-默认使用内嵌 H2，零配置可直接运行。切换 MySQL：修改 `apm-server/apm-server-core/src/main/resources/application.yml`：
+默认使用内嵌 H2，零配置可直接运行；也可在 `application.yml` 或 `system-config.json` 中切换为 MySQL / OpenSearch（`apm.storage.type: h2 | mysql | opensearch`）。切换 MySQL 示例：
 
 ```yaml
 apm:
@@ -158,8 +158,9 @@ npm run build    # 构建产物拷贝至 apm-server-core/src/main/resources/stat
 
 ## 技术栈
 
-- Java 8、Maven 多模块
-- Spring Boot 2.7.18、gRPC 1.58、Protobuf 3.24
+- Java 17（Server）、Java 8（Agent、demo-app）、Maven 多模块
+- Spring Boot 4.0.3、Spring Framework 7、Jackson 3、MyBatis-Plus 3.5.15（Boot 4 starter）
+- gRPC 1.58、Protobuf 3.24
 - ByteBuddy 1.10（Agent 无侵入插桩）
-- H2 / MySQL 8.0
+- H2 / MySQL 8.0 / OpenSearch
 - Vue 3、ant-design-vue、ECharts 5、Vite

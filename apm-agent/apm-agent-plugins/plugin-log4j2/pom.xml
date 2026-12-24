@@ -12,7 +12,7 @@
     </parent>
 
     <artifactId>plugin-log4j2</artifactId>
-    <name>APM Agent Plugin - Log4j2</name>
+    <name>apm-ai Agent Plugin - Log4j2</name>
     <description>Intercept Log4j2 LoggerConfig#log to persist logs into a SQL file and attach to spans</description>
 
     <dependencies>

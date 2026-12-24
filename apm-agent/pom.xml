@@ -12,7 +12,7 @@
 
     <artifactId>apm-agent</artifactId>
     <packaging>pom</packaging>
-    <name>APM Agent</name>
+    <name>apm-ai Agent</name>
 
     <modules>
         <module>apm-agent-core</module>
@@ -28,4 +28,13 @@
         <module>apm-agent-plugins/plugin-httpclient</module>
         <module>apm-agent-all</module>
     </modules>
+
+    <dependencies>
+        <!-- Agent 运行时保持 Java 8 与 SLF4J 1.7.x，日志实现由 apm-agent-all 打入并 relocate -->
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-api</artifactId>
+            <version>${slf4j.version}</version>
+        </dependency>
+    </dependencies>
 </project>

@@ -12,7 +12,7 @@
     </parent>
 
     <artifactId>apm-server-core</artifactId>
-    <name>APM Server Core</name>
+    <name>apm-ai Server Core</name>
     <description>OAP engine: gRPC receiver, Disruptor analyzer, Query API, embedded UI</description>
 
     <dependencies>
@@ -36,6 +36,10 @@
         <dependency>
             <groupId>com.apm</groupId>
             <artifactId>storage-mysql</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.apm</groupId>
+            <artifactId>storage-opensearch</artifactId>
         </dependency>
 
         <!-- Spring Boot -->
@@ -78,25 +82,6 @@
             <artifactId>apm-server-fix</artifactId>
         </dependency>
     </dependencies>
-
-    <profiles>
-        <!-- 与 apm-server 聚合的 opensearch profile 配套（-Dapm.opensearch=true），
-             默认构建不引入 storage-opensearch（opensearch-java 需 JDK 11+）。 -->
-        <profile>
-            <id>opensearch</id>
-            <activation>
-                <property>
-                    <name>apm.opensearch</name>
-                </property>
-            </activation>
-            <dependencies>
-                <dependency>
-                    <groupId>com.apm</groupId>
-                    <artifactId>storage-opensearch</artifactId>
-                </dependency>
-            </dependencies>
-        </profile>
-    </profiles>
 
     <build>
         <plugins>

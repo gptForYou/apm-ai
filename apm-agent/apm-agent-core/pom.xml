@@ -11,7 +11,7 @@
     </parent>
 
     <artifactId>apm-agent-core</artifactId>
-    <name>APM Agent Core</name>
+    <name>apm-ai Agent Core</name>
     <description>Agent core engine: ByteBuddy instrumentation, TraceContext, gRPC reporter</description>
 
     <dependencies>
@@ -38,14 +38,6 @@
         <dependency>
             <groupId>io.grpc</groupId>
             <artifactId>grpc-stub</artifactId>
-        </dependency>
-        <!-- JDK attach API（Arthas 自attach 用），仅编译期依赖；运行时由 JVM 提供 -->
-        <dependency>
-            <groupId>com.sun</groupId>
-            <artifactId>tools</artifactId>
-            <version>1.8</version>
-            <scope>system</scope>
-            <systemPath>${java.home}/../lib/tools.jar</systemPath>
         </dependency>
     </dependencies>
 </project>

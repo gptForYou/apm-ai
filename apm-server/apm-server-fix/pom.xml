@@ -12,7 +12,7 @@
     </parent>
 
     <artifactId>apm-server-fix</artifactId>
-    <name>APM Server AI Fix</name>
+    <name>apm-ai Server AI Fix</name>
     <description>AI-powered code fix: Git operations, code analysis, auto-fix pipeline</description>
 
     <dependencies>
@@ -34,6 +34,12 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+
+        <!-- Jackson 3 (JSON) -->
+        <dependency>
+            <groupId>tools.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
         </dependency>
     </dependencies>
 

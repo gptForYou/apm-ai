@@ -12,7 +12,7 @@
     </parent>
 
     <artifactId>plugin-redis</artifactId>
-    <name>APM Agent Plugin - Redis (Spring Data Redis / Jedis)</name>
+    <name>apm-ai Agent Plugin - Redis (Spring Data Redis / Jedis)</name>
     <description>Intercept Spring Data Redis Jedis connection commands to create CACHE Spans</description>
 
     <dependencies>

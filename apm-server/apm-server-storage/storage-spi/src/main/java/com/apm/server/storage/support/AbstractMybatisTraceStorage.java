@@ -6,8 +6,8 @@ import com.apm.server.storage.entity.ApmSpanEntity;
 import com.apm.server.storage.mapper.ApmSpanMapper;
 import com.apm.server.storage.spi.TraceStorage;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.util.ArrayList;

@@ -6,7 +6,7 @@
           <div class="logo-badge">
             <i class="fas fa-chart-line"></i>
           </div>
-          <h1 class="app-title">APM Monitor</h1>
+          <h1 class="app-title">apm-ai Monitor</h1>
         </div>
         <div class="header-right">
           <a-tag color="cyan" class="live-tag">

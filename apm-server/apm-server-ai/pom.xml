@@ -12,7 +12,7 @@
     </parent>
 
     <artifactId>apm-server-ai</artifactId>
-    <name>APM Server AI</name>
+    <name>apm-ai Server AI</name>
     <description>AI-powered log analysis: LLM integration, conversational query, root cause analysis</description>
 
     <dependencies>
@@ -32,13 +32,12 @@
             <artifactId>spring-boot-starter-web</artifactId>
         </dependency>
 
-        <!-- Jackson (JSON) — already transitive via spring-boot-starter-web -->
+        <!-- Jackson 3 (JSON) -->
+        <dependency>
+            <groupId>tools.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+        </dependency>
     </dependencies>
-
-    <properties>
-        <maven.compiler.source>11</maven.compiler.source>
-        <maven.compiler.target>11</maven.compiler.target>
-    </properties>
 
     <build>
         <plugins>

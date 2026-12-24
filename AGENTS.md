@@ -7,9 +7,9 @@
 
 ## 服务端口与运行方式
 
-- APM Server (apm-all-in-one): HTTP `:52599`，gRPC `:5299`
-- Demo app: `:8080`，需用 Java 8 运行：
-  `/Library/Java/JavaVirtualMachines/jdk1.8.0_301.jdk/Contents/Home/bin/java`
+- APM Server (apm-all-in-one): HTTP `:52599`，gRPC `:5299`，需 JDK 17 运行（本机 `D:\jdk17`）
+- Demo app: `:8080`，需用 Java 8 运行（本机 `C:\Program Files\Java\jre1.8.0_421\bin\java.exe`）
+- Agent 保持 JDK 8 兼容（`maven.compiler.source/target=1.8`），Server 模块为 JDK 17
 - Server 与 demo-app 均需后台启动（`&` + `disown`），且不要在启动命令中夹带长 sleep/curl 循环（会导致进程被 kill）。
 
 ## Demo 测试数据端点
@@ -32,8 +32,8 @@
 ## 构建步骤（改动 agent / UI 后）
 
 1. UI: `cd apm-server/apm-server-ui && npm run build`（输出到 apm-server-core/src/main/resources/static）
-2. Server: `mvn -q -pl apm-all-in-one -am clean package -DskipTests`（JAVA_HOME 用 jdk1.8）
-3. Agent: `mvn -q -pl apm-agent/apm-agent-all -am clean package -DskipTests`（JAVA_HOME 用 jdk1.8）
+2. Server: `mvn -q -pl apm-all-in-one -am clean package -DskipTests`（`JAVA_HOME` 用 JDK 17，本机 `D:\jdk17`）
+3. Agent: `mvn -q -pl apm-agent/apm-agent-all -am clean package -DskipTests`（`JAVA_HOME` 用 JDK 8，本机 `D:\jdk`）
 4. 重启 server / demo-app 后必须重新生成测试数据并验证。
 
 ## 浏览器缓存提示

@@ -12,7 +12,7 @@
     </parent>
 
     <artifactId>plugin-jdbc</artifactId>
-    <name>APM Agent Plugin - JDBC</name>
+    <name>apm-ai Agent Plugin - JDBC</name>
     <description>Intercept Spring JDBC to create DATABASE Spans</description>
 
     <dependencies>

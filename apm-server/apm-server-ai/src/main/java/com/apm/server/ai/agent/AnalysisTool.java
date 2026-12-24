@@ -1,6 +1,6 @@
 package com.apm.server.ai.agent;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 
 /**
  * A read-only tool that can be invoked by the bounded analysis agent.

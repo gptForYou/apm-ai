@@ -12,7 +12,7 @@
     </parent>
 
     <artifactId>plugin-oracle</artifactId>
-    <name>APM Agent Plugin - Oracle</name>
+    <name>apm-ai Agent Plugin - Oracle</name>
     <description>Intercept Oracle JDBC driver to create DATABASE Spans</description>
 
     <dependencies>

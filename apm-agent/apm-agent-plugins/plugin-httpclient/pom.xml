@@ -12,7 +12,7 @@
     </parent>
 
     <artifactId>plugin-httpclient</artifactId>
-    <name>APM Agent Plugin - HTTP Client (Apache HttpClient / OkHttp / HttpURLConnection)</name>
+    <name>apm-ai Agent Plugin - HTTP Client (Apache HttpClient / OkHttp / HttpURLConnection)</name>
     <description>Intercept outbound HTTP calls, inject trace context headers and create HTTP Exit Spans</description>
 
     <dependencies>
