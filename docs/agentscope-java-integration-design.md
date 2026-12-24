@@ -48,8 +48,8 @@
    - 临时 POM（Boot 4.0.3 BOM + `agentscope-core` + `agentscope-extensions-model-openai` + `spring-boot-starter-web`）的 `dependency:tree` 中**没有 `protobuf-java`，也没有 gRPC 版本变化**。仅当后续启用依赖 Protobuf 的可选功能（如某些 A2A/扩展）时才需要重新评估；引入时仍需确认 Agent 模块依赖树不变。
 5. **手工回归成本（中风险）**
    - 仓库仍无 `*Test.java` 自动化测试；引入 AgentScope 后需要手工回归 AI 分析/查询、Token 统计、UI 字段、降级开关和 gRPC/存储。
-6. **starter 自动配置版本差异（中低风险）**
-   - `agentscope-spring-boot-starter:2.0.5` 基于 Spring Boot 4.0.1；当前为 4.0.3。理论上 patch 兼容，但自动配置可能和现有 `AiConfig` 产生重复 Bean。**建议优先只用 `agentscope-core` + `agentscope-harness` + `agentscope-extensions-model-openai` 手动建 Bean，不先引入 starter**。
+6. **不使用 starter（已决策）**
+   - 明确不引入 `agentscope-spring-boot-starter:2.0.5`，避免其 Boot 4.0.1 基线及与现有 `AiConfig` 的自动配置/Bean 所有权冲突；统一在 `apm-server-ai` 内嵌 `agentscope-core:2.0.5` + `agentscope-harness:2.0.5` + `agentscope-extensions-model-openai:2.0.5`，由 `AiConfig` 手动装配 Bean。
 7. **状态存储与沙箱可选配置（中风险，Phase 0 核实）**
    - 状态存储默认 `memory`（每请求新建 `InMemoryAgentStateStore`，无落盘）；`json-file` 使用 `JsonFileAgentStateStore(rootDirectory)`，目录可配置（默认 `./data/agentscope/state`，本地单实例，需 `.gitignore`/清理与路径校验）；`redis` 计划使用 `RedisAgentStateStore`。已确认 `agentscope-extensions-redis:2.0.5` POM 存在且 Apache 2.0，但它以 compile 依赖同时引入 `jedis:7.4.1`、`redisson:4.2.0`、`lettuce-core:6.4.2.RELEASE` 三套客户端，fat jar 增量与版本仲裁风险较高；Phase 0 核对通过才在首版提供 `redis` 选项，否则下拉仅保留 `memory`/`json-file` 并注明原因（或推迟到 Phase 2）。
    - 沙箱默认 `none`（不配置 `SandboxFilesystemSpec`、不调用 Docker）；`docker` 使用 harness 内置 `DockerFilesystemSpec`/`DockerSandboxClient`（默认镜像 `ubuntu:22.04`，要求宿主机 `docker` CLI 可用），通过 `HarnessAgent.builder().filesystem(...)` 挂载，仅作为文件系统/工作区隔离后端。Phase 1 仍显式关闭 filesystem/shell/web 等工具，**不会因启用沙箱开放 shell、文件写工具或 Git 写权限**；`docker` 不可用时受控失败并回退 Legacy（不静默改用本机可写文件系统）。`agentscope-extensions-sandbox:2.0.5` 是 Kubernetes/AgentRun/Daytona/E2B 聚合模块，不用于首版。
@@ -58,8 +58,7 @@
 
 | 路线 | 改造后评估 | 建议 |
 | --- | --- | --- |
-| **C-1（推荐）：内嵌 `agentscope-core` + `agentscope-harness` + `agentscope-extensions-model-openai`**，在 `AiConfig` 手动装配模型/Agent Bean，不继承 Boot starter | 运行时前提已满足；保留现有 `AiProperties`、密钥优先级、阶段开关；依赖风险集中在 Jackson 2 版本与 fat jar 体积；HarnessAgent 默认开启 workspace/memory/compaction/transcript/skills/subagents/内置工具，需在 Phase 1 显式关闭 | **首选**。先做 Phase 0 依赖与 Harness 只读装配验证，再接入只读分析 |
-| C-2：内嵌 `agentscope-spring-boot-starter:2.0.5` | 可用，但多一层 Boot 4.0.1 自动配置依赖，且与现有 `AiConfig` 的自动配置/Bean 所有权需要协调 | 仅当 Phase 0 证明 starter 简化收益明显且无 Bean 冲突时再选 |
+| **C-1（最终路线）：内嵌 `agentscope-core` + `agentscope-harness` + `agentscope-extensions-model-openai`**，在 `AiConfig` 手动装配模型/Agent Bean，**不使用 starter** | 运行时前提已满足；保留现有 `AiProperties`、密钥优先级、阶段开关；依赖风险集中在 Jackson 2 版本与 fat jar 体积；HarnessAgent 默认开启 workspace/memory/compaction/transcript/skills/subagents/内置工具，需在 Phase 1 显式关闭 | **采纳**。先做 Phase 0 依赖与 Harness 只读装配验证，再接入只读分析 |
 | A：独立 sidecar 运行时（JDK 17，不继承 Server Boot BOM） | 天然隔离 Jackson/Kotlin 等依赖；代价是多进程、内部 HTTP + 工具回调、并发/超时/降级设计 | **降级兜底**：若 Phase 0 证明 Jackson 2 覆盖/依赖体积/许可不可接受，或整包启动与回归无法通过，再退回 A |
 
 **核心策略不变**：
@@ -255,7 +254,7 @@
 | 组件 | 当前 APM | AgentScope 2.0.5 需求 | 状态/风险 | 建议动作 |
 | --- | --- | --- | --- | --- |
 | JDK | Server 17；Agent/common/protocol 8 | 17+ | **兼容**（仅 Server 侧引入） | 禁止依赖流入 Java 8 模块；用 `dependency:tree` 检查 Agent 不受影响 |
-| Spring Boot | 4.0.3 | starter 基于 4.0.1；core 不强制 Boot | **基本兼容**（starter 有 patch 级差异） | C-1 手动 Bean，不引 starter；如引 starter 则做启动冒烟与 Bean 冲突检查 |
+| Spring Boot | 4.0.3 | core 不强制 Boot（starter 基于 4.0.1，本项目不使用 starter） | **兼容** | 内嵌 `agentscope-core` + `agentscope-harness` + `agentscope-extensions-model-openai`，`AiConfig` 手动装配 Bean；不引入 `agentscope-spring-boot-starter` |
 | Spring Framework | 7.0.5（Boot BOM） | 未锁定（Boot 4.0.1 基线） | 低风险 | 由 Boot 4.0.3 BOM 统一管理 |
 | Jackson 3 | 3.0.4（Boot BOM），Server 业务代码使用 | AgentScope 不使用 | 兼容 | 新业务/接口继续 Jackson 3，不把 Jackson 2 类型暴露到 Controller DTO |
 | Jackson 2 | Boot BOM 2.20.2 / 2.20（OpenSearch 使用） | 2.21.1 / 2.21 | **需验证** | 先用 Boot BOM 2.20.2 做编译/调用冒烟；若 API 不兼容，在 `apm-server/pom.xml` 显式覆盖 Jackson 2 到 2.21.1，并回归 OpenSearch 读写/查询 |
@@ -409,7 +408,7 @@
 - [ ] `HarnessAgent.streamEvents(...)` 可采集 `ModelCallEndEvent` 的 usage 与 `AgentResultEvent` 的最终结果；多轮调用 `TokenUsage.calls/totalTokens` 累加正确。
 - [ ] `HarnessAgent` 只读关闭项生效：仅 6 个只读工具、无 filesystem/shell/web/memory/skill/subagent 工具、无 workspace/`~/.agentscope` 落盘、无额外 LLM 调用；`close()` 正常释放。
 - [ ] SnakeYAML 2.6 / Reactor 3.8.3 / OpenSearch 2.10 / MyBatis-Plus 3.5.15 共同启动无 `NoSuchMethodError`/Bean 冲突。
-- [ ] 不使用 starter 的手动 Bean 方案启动冒烟；如用 `agentscope-spring-boot-starter:2.0.5` 与 Boot 4.0.3 做兼容验证（Bean 冲突/自动配置）。
+- [ ] 内嵌 `agentscope-core` + `agentscope-harness` + `agentscope-extensions-model-openai`、由 `AiConfig` 手动装配 Bean 的方案启动冒烟通过；确认不引入 `agentscope-spring-boot-starter`、无重复 Bean。
 - [ ] 当前配置的 OpenAI 兼容端点/模型上的原生 tool calling、流式、`ChatUsage` 字段与 `topK/seed/extraBody/stop` 支持实测。
 - [ ] Harness 记忆/压缩额外 LLM 调用是否禁用或计入 Token。
 - [ ] `apm-all-in-one` fat jar 体积、启动时间、依赖许可证审计；确认可排除的未使用传递依赖。

@@ -37,7 +37,7 @@
 - 不把 `CodeAgentService` / `FixPipeline` 切到 AgentScope（Phase 3）。
 - 不在 Phase 1 启用 Harness 的 memory / compaction / transcript / workspace context / skills / subagents / tools.json / plan mode（Phase 2+ 按需逐项开启）；沙箱仅作为可选文件系统隔离后端（`none|docker`），不开放 shell/写工具。
 - `agentscope-extensions-redis:2.0.5` 仅在提供 `redis` 状态存储选项时引入 `apm-server-ai`（POM 已核实存在且 Apache 2.0，但 compile 依赖 `jedis:7.4.1` + `redisson:4.2.0` + `lettuce-core:6.4.2.RELEASE`，必须通过 Phase 0 依赖树/体积/冲突核对；未通过则首版不提供 `redis` 选项或推迟至 Phase 2）；不引入其他可选扩展（mysql/oss/durable/sandbox 等）；沙箱 `docker` 使用 harness 内置实现，不引入 `agentscope-extensions-sandbox`。
-- 不引入 `agentscope-spring-boot-starter`（如后续评估需要，另开决策）。
+- 明确**不使用** `agentscope-spring-boot-starter`（不加入任何 POM，也不做兼容/替换验证）。
 - 不新增 sidecar 进程；若 Phase 0 决策门无法通过，再退回设计文档第六章的方案 A。
 
 ### 1.3 不可破坏的约束
