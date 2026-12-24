@@ -133,7 +133,7 @@
    - 逐项验证 `temperature/maxTokens/topP/frequencyPenalty/presencePenalty/seed/stop/top_k/extraBody` 的映射；`topK=0/extraBody=""` 不发送多余字段。
    - 如果 Jackson 2.20.2 报错：在 `apm-server/pom.xml` 的 `dependencyManagement` 临时覆盖 Jackson 2 到 2.21.1，重启并回归 `/api/traces`、`/api/logs`、OpenSearch 写入/查询、AI 现有接口。
 4. 输出 Phase 0 决策记录到 `docs/agentscope-java-integration-design.md`（更新验证结果），并决定是否进入 Phase 1：
-   - **通过**：Jackson 2.20.2 兼容（或 2.21.1 覆盖后 OpenSearch 回归通过），HarnessAgent 只读装配/工具调用/usage/参数映射满足要求，状态存储（`memory`/`json-file`，redis 视依赖核对结果）与 `none`/`docker` 沙箱结论明确，fat jar 体积可接受。
+   - **通过**：Jackson 2.20.2 兼容（或 2.21.1 覆盖后 OpenSearch 回归通过），HarnessAgent 只读装配/工具调用/usage/参数映射满足要求，状态存储（`memory`/`json-file`/`redis` 共享 Spring Data Redis）与 `none`/`docker` 沙箱结论明确，fat jar 体积可接受。
    - **不通过**：停止推进 AgentScope 内嵌，不合并实验性依赖（不采用独立 sidecar 方案），继续使用现有 Legacy 路径。
    - 建议体积门槛：相对基线 fat jar 增幅与启动时间增量需在评审中明确接受（先记录实测值，不预设拍脑袋阈值）；`agentscope-extensions-redis` 已确认会显著膨胀/冲突，因此不引入，redis 状态存储改用服务端共享 Spring Data Redis。
 
