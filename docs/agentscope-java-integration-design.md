@@ -4,7 +4,7 @@
 >
 > 日期：2026-12-24（方案 C 第一版技术栈升级完成后的复评）
 >
-> 状态：前次评估基于升级前的 Spring Boot 2.7.18 + Java 11 基线，结论为“不能直接内嵌 AgentScope，优先 sidecar”。当前 Server 已完成 JDK 17 + Spring Boot 4.0.3 + Jackson 3 + MyBatis-Plus Boot4 升级并验证，**原前提已改变，本版按当前代码重新评估**：AgentScope 2.0.5 仍尚未引入；旧评估内容见文末附录。
+> 状态：前次评估基于升级前的 Spring Boot 2.7.18 + Java 11 基线曾倾向 sidecar；当前 Server 已完成 JDK 17 + Spring Boot 4.0.3 + Jackson 3 + MyBatis-Plus Boot4 升级并验证。**最终路线已确定：在 Server 侧直接内嵌 `agentscope-harness:2.0.5` + `agentscope-core:2.0.5` + `agentscope-extensions-model-openai:2.0.5`，不使用 `agentscope-spring-boot-starter`，不采用独立 sidecar 方案**；AgentScope 2.0.5 尚未引入；旧评估内容见文末附录。
 >
 > 标记约定：
 > - **已确认**：来自当前仓库代码、Maven Central POM/元数据或 AgentScope 官方文档/源码的直接事实。
@@ -29,7 +29,7 @@
 | Boot 4 注册机制 | `SystemConfigEnvironmentPostProcessor` 已改为 `org.springframework.boot.EnvironmentPostProcessor`；`AiConfig` 已注册到 `AutoConfiguration.imports` | `apm-server-core/src/main/resources/META-INF/spring.factories`、`apm-server-ai/src/main/resources/META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` |
 | 构建/启动验证 | Server JDK 17（12 模块）、Agent JDK 8（16 模块）、demo-app JDK 8 构建成功；OpenSearch/H2 启动、gRPC 上报、AI 分析/查询/缓存/Token 统计、H2 Console 已验证 | 见第五章“已完成（当前改造已验证）” |
 
-**结论变化**：现在已具备直接内嵌 AgentScope 的运行时前提；**Sidecar 不再是首选路线，而是作为 Jackson 2/依赖体积等风险无法接受时的兜底方案**。
+**结论变化**：现在已具备直接内嵌 AgentScope 的运行时前提；**最终方案为直接内嵌 `agentscope-harness`（不使用 starter、不采用独立 sidecar）**。若 Phase 0 决策门证明 Jackson 2 兼容/依赖体积/许可无法接受，则停止推进、不合并实验依赖，继续使用现有 Legacy 路径。
 
 ### 0.2 剩余关键风险排序（改造后）
 
@@ -54,12 +54,11 @@
    - 状态存储默认 `memory`（每请求新建 `InMemoryAgentStateStore`，无落盘）；`json-file` 使用 `JsonFileAgentStateStore(rootDirectory)`，目录可配置（默认 `./data/agentscope/state`，本地单实例，需 `.gitignore`/清理与路径校验）；`redis` 计划使用 `RedisAgentStateStore`。已确认 `agentscope-extensions-redis:2.0.5` POM 存在且 Apache 2.0，但它以 compile 依赖同时引入 `jedis:7.4.1`、`redisson:4.2.0`、`lettuce-core:6.4.2.RELEASE` 三套客户端，fat jar 增量与版本仲裁风险较高；Phase 0 核对通过才在首版提供 `redis` 选项，否则下拉仅保留 `memory`/`json-file` 并注明原因（或推迟到 Phase 2）。
    - 沙箱默认 `none`（不配置 `SandboxFilesystemSpec`、不调用 Docker）；`docker` 使用 harness 内置 `DockerFilesystemSpec`/`DockerSandboxClient`（默认镜像 `ubuntu:22.04`，要求宿主机 `docker` CLI 可用），通过 `HarnessAgent.builder().filesystem(...)` 挂载，仅作为文件系统/工作区隔离后端。Phase 1 仍显式关闭 filesystem/shell/web 等工具，**不会因启用沙箱开放 shell、文件写工具或 Git 写权限**；`docker` 不可用时受控失败并回退 Legacy（不静默改用本机可写文件系统）。`agentscope-extensions-sandbox:2.0.5` 是 Kubernetes/AgentRun/Daytona/E2B 聚合模块，不用于首版。
 
-### 0.3 推荐路线：在已完成升级的基础上继续方案 C，直接内嵌
+### 0.3 最终路线：在已完成升级的基础上直接内嵌
 
-| 路线 | 改造后评估 | 建议 |
+| 路线 | 评估 | 结论 |
 | --- | --- | --- |
-| **C-1（最终路线）：内嵌 `agentscope-core` + `agentscope-harness` + `agentscope-extensions-model-openai`**，在 `AiConfig` 手动装配模型/Agent Bean，**不使用 starter** | 运行时前提已满足；保留现有 `AiProperties`、密钥优先级、阶段开关；依赖风险集中在 Jackson 2 版本与 fat jar 体积；HarnessAgent 默认开启 workspace/memory/compaction/transcript/skills/subagents/内置工具，需在 Phase 1 显式关闭 | **采纳**。先做 Phase 0 依赖与 Harness 只读装配验证，再接入只读分析 |
-| A：独立 sidecar 运行时（JDK 17，不继承 Server Boot BOM） | 天然隔离 Jackson/Kotlin 等依赖；代价是多进程、内部 HTTP + 工具回调、并发/超时/降级设计 | **降级兜底**：若 Phase 0 证明 Jackson 2 覆盖/依赖体积/许可不可接受，或整包启动与回归无法通过，再退回 A |
+| **内嵌 `agentscope-core` + `agentscope-harness` + `agentscope-extensions-model-openai`**，在 `AiConfig` 手动装配模型/Agent Bean，**不使用 starter，不采用 sidecar** | 运行时前提已满足；保留现有 `AiProperties`、密钥优先级、阶段开关；依赖风险集中在 Jackson 2 版本与 fat jar 体积；HarnessAgent 默认开启 workspace/memory/compaction/transcript/skills/subagents/内置工具，需在 Phase 1 显式关闭 | **采纳**。先做 Phase 0 依赖与 Harness 只读装配验证，再接入只读分析；Phase 0 不通过则停止推进，不使用 sidecar 兜底 |
 
 **核心策略不变**：
 - `ai.autonomy.stage` 仍是唯一自动化总开关（`SystemConfigEnvironmentPostProcessor.java:54-115`）；新增引擎开关 `apm.ai.engine=legacy|agentscope`（默认 `legacy`）与其他 AI 配置一样，**同时支持系统设置页面修改和配置文件修改**：
@@ -266,14 +265,14 @@
 | Protobuf / gRPC | protobuf 3.24.4、gRPC 1.58.0、protoc 3.24.4（Agent 也依赖） | protobuf 4.29.3（**optional=true**） | **低风险**（临时依赖树无 protobuf-java） | 引入后确认 Agent 依赖树不变；仅当启用依赖 Protobuf 的可选功能时再评估版本隔离 |
 | H2 / MySQL | H2 2.2.224、MySQL connector 8.0.33 | 无直接依赖 | 兼容 | 本轮重点回归 AI/存储；MySQL 仍需后续回归 |
 | 浏览器/UI | Vue 3 静态资源 | 无直接依赖 | 兼容 | 保持 `/api/ai/*` 响应结构，前端不改字段语义 |
-| 运行形态 | 单进程 `apm-all-in-one` | 内嵌或 sidecar | fat jar 增大 | Phase 0 记录 jar 体积/启动时间/依赖许可证；必要时排除未使用模块 |
+| 运行形态 | 单进程 `apm-all-in-one` | 直接内嵌（不采用 sidecar） | fat jar 增大 | Phase 0 记录 jar 体积/启动时间/依赖许可证；必要时排除未使用模块 |
 
 ### 3.3 Protobuf/gRPC 冲突评估（已核实，低风险）
 
 - `agentscope-core:2.0.5` POM 中 `protobuf-java:4.29.3` 为 `optional=true`，Maven 默认不会传递给 `apm-server-ai`；`agentscope-harness:2.0.5` POM 也不依赖 Protobuf。临时 POM（Boot 4.0.3 BOM + core + harness + openai 扩展）`dependency:tree` 未出现 `protobuf-java`，也未改变 gRPC 1.58.0 / protobuf 3.24.4 版本。
 - 因此**不需要**在 Phase 0 预留 gRPC/protoc 升级，也无需用 exclusion 处理 Protobuf。
 - 仅当后续启用依赖 Protobuf 的可选能力（例如某些 A2A 扩展、`agentscope-harness` 的可选组件）时，才需要重新检查依赖树；届时优先在 `apm-server-ai` 做排除/隔离，避免升级共享 `apm-protocol` 栈影响 Agent 的 Java 8 兼容。
-- 若出现无法隔离的依赖冲突，仍保留 sidecar（第六章）作为兜底，但当前无证据表明需要走该兜底。
+- 若出现无法隔离的依赖冲突，则在 `apm-server-ai` 内排除/隔离或停止推进，不采用独立 sidecar 方案；当前无证据表明需要依赖隔离。
 
 ### 3.4 Jackson 2/3 共存的约束
 
@@ -285,7 +284,7 @@
 
 ---
 
-## 四、推荐方案：方案 C-1 内嵌设计
+## 四、最终方案：直接内嵌 agentscope-harness 设计（原方案 C-1）
 
 ### 4.1 目标架构（当前改造后）
 
@@ -311,7 +310,7 @@
 
 说明：
 - 当前 `apm-server-core` 通过依赖 `apm-server-ai` 与 `apm-server-fix` 把它们打入同一应用（`apm-server-core/pom.xml:75-82`），因此 Phase 1 不需要新建运行模块；AgentScope 依赖放在 `apm-server-ai/pom.xml` 即可。
-- 如果 Phase 0 发现依赖体积/许可/Jackson 2 兼容性确实不可控，保留原方案 A 的独立 sidecar 作为兜底（见第六章）。
+- 如 Phase 0 发现依赖体积/许可/Jackson 2 兼容性确实不可控，则停止推进、不合并实验依赖（不采用独立 sidecar 方案），继续使用 Legacy。
 
 ### 4.2 关键集成设计
 
@@ -383,7 +382,7 @@
 - 配置级回滚：通过系统设置页或配置文件将 `apm.ai.engine` 切回 `legacy` 并重启，即可回到现有 `LlmClient`/`AnalysisAgent`；无需回滚依赖版本（但需保留启动兼容）。
 - 后端级回滚：状态存储或沙箱异常时，将 `apm.ai.agentscope.state-store` 改回 `memory`（默认）、`apm.ai.agentscope.sandbox` 改回 `none`（默认）并重启；`json-file` 数据目录与 `apm:agentscope:` Redis key 可按清理策略清除；这些配置不改变已有 Legacy 路径。
 - 运行时降级：AgentScope 调用异常/超时自动回退 Legacy；`redis` 状态存储不可用回退 `memory`；`docker` 沙箱不可用回退 Legacy；均记录不含密钥的告警，不改变现有 `/api/ai/*` 响应结构。
-- 发布隔离：AgentScope 引入作为独立里程碑，不与存储/配置修复混合；如 Phase 0 发现无法解决 Jackson 2 兼容、体积或许可问题，则停止内嵌，改用第六章 sidecar 方案。
+- 发布隔离：AgentScope 引入作为独立里程碑，不与存储/配置修复混合；如 Phase 0 发现无法解决 Jackson 2 兼容、体积或许可问题，则停止内嵌、不合并实验依赖，不采用独立 sidecar 方案。
 
 ---
 
@@ -423,47 +422,18 @@
 
 ---
 
-## 六、兜底方案：独立 sidecar 运行时（原方案 A，保留）
-
-> 仅当第六章的“直接内嵌”在 Phase 0 无法解决 Jackson 2 兼容/依赖体积/许可问题或 fat jar 启动失败时采用；此时当前 Server 已升级到 Boot 4.0.3，但 sidecar 仍有依赖隔离优势。
-
-```
-┌──────────────────── apm-server（JDK 17，Boot 4.0.3，现有）────────────────────┐
-│  AiController / LogAnalyzer / ConversationQueryEngine / CodeAgentService       │
-│        ├─ AiEngine ── LegacyAiEngine（现有 LlmClient / AnalysisAgent）          │
-│        │           └── AgentScopeEngine（本机 HTTP 调 sidecar，失败自动降级）   │
-│        └─ /internal/agent/tools/*（工具回调，复用 ReadOnlyTools 边界）          │
-└───────────────────────────────┬─────────────────────────────────────────────────┘
-                                │ 本机 HTTP/JSON + 每次启动随机内部 Token
-┌───────────────────────────────▼─────────────────────────────────────────────────┐
-│ apm-agentscope-runtime（新增独立模块，JDK 17，不继承 apm-parent/Server BOM）     │
-│  /internal/v1/analysis  /internal/v1/query  /internal/v1/fix/propose  /health    │
-│  HarnessAgent（Phase 1 关闭附加能力；Phase 2+ 按需开启）+ OpenAIChatModel + UsageCollector │
-│  工具执行回调 APM Server（sidecar 不持有数据库/Git 凭据）                        │
-└─────────────────────────────────────────────────────────────────────────────────┘
-```
-
-关键设计沿用前版：
-- 独立模块只依赖 `agentscope-core` + `agentscope-harness` + `agentscope-extensions-model-openai`，**不引 `agentscope-spring-boot-starter`**，避免 Boot 版本耦合；HTTP 服务用轻量实现。
-- sidecar 启动失败/超时/响应异常自动回退 Legacy。
-- 工具回调由 Server 校验内部 Token 与 runId、白名单、阶段权限和结果上限；shell/仓库写/存储凭据不下发到 sidecar。
-- 密钥由 Server 通过受保护内部接口传入，显式构造 `OpenAIChatModel`，不落盘/不进日志。
-- 注意回调形成 Server→sidecar→Server 嵌套调用，需要独立连接器/超时/并发限制，避免 Servlet 线程池耗尽。
-
----
-
-## 七、附录：升级前评估结论（历史对照）
+## 六、附录：升级前评估结论（历史对照）
 
 > 以下为改造前的评估背景，保留用于对照；其中版本/结论均已被当前改造取代。
 
 - 旧基线：根 POM 为 Spring Boot 2.7.18、`java.version=1.8`，`apm-server-ai` / `apm-all-in-one` Java 11；Server 业务代码 Jackson 2（`com.fasterxml.jackson.*`）；`storage-opensearch` 通过 `-Dapm.opensearch` profile 隔离；`start-server.cmd` 指向 JDK 8。
-- 旧结论：AgentScope 2.0.5 要求 JDK 17+，`agentscope-spring-boot-starter:2.0.5` 基于 Boot 4.0.1；在 Boot 2.7 + Jackson 2/Reactor 3.4/SLF4J 1.7/SnakeYAML 1.x 下无法直接内嵌，因此推荐方案 A（sidecar），方案 B（仅升 JDK 17）不足以解决依赖冲突，方案 C（升级 Boot 4 + JDK 17 + Jackson 3 + MyBatis-Plus Boot4）估算 8–15 人日。
+- 旧结论（已作废）：AgentScope 2.0.5 要求 JDK 17+，`agentscope-spring-boot-starter:2.0.5` 基于 Boot 4.0.1；在 Boot 2.7 + Jackson 2/Reactor 3.4/SLF4J 1.7/SnakeYAML 1.x 下无法直接内嵌，因此当时推荐方案 A（sidecar）等；现在 Server 已升级完成，**已明确只走直接内嵌 `agentscope-harness`，不使用 starter、不采用 sidecar**。
 - 旧 Block 清单中的升级工作（POM 拆分、Java 17、Jakarta 迁移、`EnvironmentPostProcessor`/`AutoConfiguration.imports`、Jackson 3、H2 Console 模块、OpenSearch 默认化）已按方案 C 完成并验证。
 - 旧评估中仍保留有效的内容：AgentScope 2.0.5 模块/依赖事实、Harness 额外 LLM 调用需统计或关闭、Token 字段映射规则、只读工具边界与密钥不落日志/界面仅脱敏显示等原则。
 
 ---
 
-## 八、附录：核对来源
+## 七、附录：核对来源
 
 - 当前仓库：`pom.xml`、`apm-server/pom.xml`、`apm-all-in-one/pom.xml`、`apm-agent/pom.xml`、各模块 `pom.xml`、`apm-server-core` 配置类、`apm-server-ai`、`apm-server-fix`、`apm-server-storage`、`application.yml`、`start-server.cmd`、`start-demo-app.cmd`。
 - 当前构建/运行验证记录（见本文件第五章“已完成（当前改造已验证）”及仓库 `README.md`、`AGENTS.md`）。

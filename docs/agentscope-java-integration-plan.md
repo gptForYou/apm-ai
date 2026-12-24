@@ -38,7 +38,7 @@
 - 不在 Phase 1 启用 Harness 的 memory / compaction / transcript / workspace context / skills / subagents / tools.json / plan mode（Phase 2+ 按需逐项开启）；沙箱仅作为可选文件系统隔离后端（`none|docker`），不开放 shell/写工具。
 - `agentscope-extensions-redis:2.0.5` 仅在提供 `redis` 状态存储选项时引入 `apm-server-ai`（POM 已核实存在且 Apache 2.0，但 compile 依赖 `jedis:7.4.1` + `redisson:4.2.0` + `lettuce-core:6.4.2.RELEASE`，必须通过 Phase 0 依赖树/体积/冲突核对；未通过则首版不提供 `redis` 选项或推迟至 Phase 2）；不引入其他可选扩展（mysql/oss/durable/sandbox 等）；沙箱 `docker` 使用 harness 内置实现，不引入 `agentscope-extensions-sandbox`。
 - 明确**不使用** `agentscope-spring-boot-starter`（不加入任何 POM，也不做兼容/替换验证）。
-- 不新增 sidecar 进程；若 Phase 0 决策门无法通过，再退回设计文档第六章的方案 A。
+- **不新增独立 sidecar 进程（已明确不需要）**；若 Phase 0 决策门无法通过，则停止推进 AgentScope 内嵌、不合并实验依赖，继续使用现有 Legacy 路径。
 
 ### 1.3 不可破坏的约束
 
@@ -124,7 +124,7 @@
    - 如果 Jackson 2.20.2 报错：在 `apm-server/pom.xml` 的 `dependencyManagement` 临时覆盖 Jackson 2 到 2.21.1，重启并回归 `/api/traces`、`/api/logs`、OpenSearch 写入/查询、AI 现有接口。
 4. 输出 Phase 0 决策记录到 `docs/agentscope-java-integration-design.md`（更新验证结果），并决定是否进入 Phase 1：
    - **通过**：Jackson 2.20.2 兼容（或 2.21.1 覆盖后 OpenSearch 回归通过），HarnessAgent 只读装配/工具调用/usage/参数映射满足要求，状态存储（`memory`/`json-file`，redis 视依赖核对结果）与 `none`/`docker` 沙箱结论明确，fat jar 体积可接受。
-   - **不通过**：进入设计文档第六章 sidecar 评估；不把实验性依赖合入 `master`。
+   - **不通过**：停止推进 AgentScope 内嵌，不合并实验性依赖（不采用独立 sidecar 方案），继续使用现有 Legacy 路径。
    - 建议体积门槛：相对基线 fat jar 增幅与启动时间增量需在评审中明确接受（先记录实测值，不预设拍脑袋阈值）；`agentscope-extensions-redis` 若显著膨胀或冲突，则 Phase 1 下拉不提供 `redis`（仅 `memory`/`json-file`）并在 UI/文档说明，或推迟到 Phase 2。
 
 ### 阶段 1：只读分析引擎接入（2–4 人日 + 回归 1–2 人日）
@@ -394,7 +394,7 @@ mvn -f demo-app/pom.xml package -DskipTests
 | Harness 额外能力误开启 | 调用中出现 filesystem/shell/memory/skill/subagent 工具，或写出 `~/.agentscope`、workspace 文件，或出现未计入的额外 LLM 调用 | 固定 Phase 1 关闭项与只读 Toolkit；Phase 0/1 断言工具列表与无落盘、无额外 LLM 调用；`HarnessAgent.close()` 每请求释放；后续按阶段逐项开启并补 Token 统计 | Phase 0/1 |
 | 模型端点不支持原生 tool calling/usage | 工具调用不返回、usage 为空、HTTP 400 | 调整 `OpenAIClient`/formatter 或继续使用 Legacy；不强行上线 | Phase 0 结束前 |
 | 事件流/Token 统计缺失 | `ModelCallEndEvent` 不产出或漏计 | 增加 `Model` 包装层记录 `ChatResponse.getUsage()`；以真实端点对照验收 | Phase 0/1 |
-| 依赖体积/许可 | fat jar 明显膨胀或存在不可接受许可证 | 记录清单；只使用 core + harness + openai 扩展，不引入 starter/可选扩展；必要时排除未使用传递依赖或退回 sidecar | Phase 0 |
+| 依赖体积/许可 | fat jar 明显膨胀或存在不可接受许可证 | 记录清单；只使用 core + harness + openai 扩展，不引入 starter/可选扩展；必要时排除未使用传递依赖；仍无法接受则停止推进，不采用 sidecar | Phase 0 |
 | 超时/并发 | 请求长期阻塞、线程池耗尽 | 模型调用层超时 + 外层 `maxDurationMs` + 并发限制；超时回退 Legacy | Phase 1 压测/冒烟 |
 | 配置双入口不一致/优先级误用 | 页面保存的值覆盖 `application.yml` 导致 yml 修改看似无效；非法值导致引擎误切；页面/JSON/yml 字段名不一致 | 页面、`system-config.json`、`application.yml` 均经 `SystemConfigService` 校验归一化（非法值回退 `legacy` 并 warn）；`SystemConfigEnvironmentPostProcessor` 注入 `apm.ai.engine` 与 `apm.ai.agentscope.*`；UI 提示重启生效与优先级；验收覆盖页面/yml/JSON/环境变量四条路径 | Phase 1 验收 |
 | 状态存储落盘/泄漏 | 默认分析写出 `.agentscope`/`~/.agentscope/state` 或 workspace 文件；`json-file` 路径配置到源码目录；`redis` 引入三套客户端导致 fat jar 膨胀/冲突或不可用阻塞分析；状态跨用户串读 | 默认 `memory` 且每请求新建；`json-file` 路径规范化/黑名单校验并加入 `.gitignore`；`redis` 仅在 Phase 0 依赖/体积/冲突核对通过后开放（否则下拉不提供），失败回退 `memory` 并 warn；严格 `(userId, sessionId)` 隔离与 `apm:agentscope:` 前缀；密码走 `SecretStore`/环境变量且脱敏 | Phase 0/1 |
@@ -405,7 +405,7 @@ mvn -f demo-app/pom.xml package -DskipTests
 
 - 运维回滚：通过系统设置页或配置文件将 `apm.ai.engine` 改回 `legacy` 并重启，即回到现有 `LlmClient`/`AnalysisAgent` 路径；无需数据迁移。状态存储出问题时可将 `apm.ai.agentscope.state-store` 改回 `memory`、沙箱出问题时将 `apm.ai.agentscope.sandbox` 改回 `none` 并重启，同样即时生效且不影响 Legacy；`json-file` 数据目录可按需清理，`redis` key 可统一按 `apm:agentscope:` 前缀清理。
 - 代码回滚：AgentScope 依赖只位于 `apm-server-ai/pom.xml`，回退该模块及新增 `agentscope` 包即可，不影响 Agent/common/protocol。
-- 如 Phase 0 决策门失败或生产出现不可控问题，回到设计文档第六章 sidecar 方案评估，不继续在 `master` 累积实验代码。
+- 如 Phase 0 决策门失败或生产出现不可控问题，停止推进 AgentScope 内嵌、回退已合入代码，不继续在 `master` 累积实验代码；不采用独立 sidecar 进程方案。
 
 ---
 
