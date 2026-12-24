@@ -60,7 +60,10 @@
 | A：独立 sidecar 运行时（JDK 17，不继承 Server Boot BOM） | 天然隔离 Jackson/Kotlin 等依赖；代价是多进程、内部 HTTP + 工具回调、并发/超时/降级设计 | **降级兜底**：若 Phase 0 证明 Jackson 2 覆盖/依赖体积/许可不可接受，或整包启动与回归无法通过，再退回 A |
 
 **核心策略不变**：
-- `ai.autonomy.stage` 仍是唯一自动化总开关（`SystemConfigEnvironmentPostProcessor.java:54-115`）；新增引擎开关用运维配置 `apm.ai.engine=legacy|agentscope`（默认 `legacy`），不放进系统设置 UI，避免与阶段模型冲突。
+- `ai.autonomy.stage` 仍是唯一自动化总开关（`SystemConfigEnvironmentPostProcessor.java:54-115`）；新增引擎开关 `apm.ai.engine=legacy|agentscope`（默认 `legacy`）与其他 AI 配置一样，**同时支持系统设置页面修改和配置文件修改**：
+  - 页面：`SystemSettings.vue` AI 配置页修改 `config.ai.engine`，经 `PUT /api/config` 保存到 `system-config.json`，重启生效；`/api/config` 返回该字段（非密钥）。
+  - 配置文件：`application.yml` 设置 `apm.ai.engine`（默认值），也可直接编辑 `system-config.json`；系统属性/环境变量优先级最高。
+  - 优先级沿用现有约定：系统属性/环境变量 > `system-config.json` > `application.yml`。`engine` 只选择只读分析实现，不能绕过阶段门禁。
 - 保留现有 `LlmClient` + `AnalysisAgent` 作为降级实现；AgentScope 接入通过 `AiEngine` 抽象逐步替换，失败可回退。
 - 密钥继续以 `system-config.secrets.json`（AES-GCM）+ 环境变量（`DASHSCOPE_API_KEY`、`APM_FIX_GIT_TOKEN`）为唯一来源，不引入 `ModelRegistry` 环境变量自动发现，避免破坏“环境变量/系统属性 > system-config.json > application.yml”的优先级（`SystemConfigService.java:35-36,498-503,637`）。
 - `apm.fix` 执行链仍是 `FixPipeline`；AgentScope 只负责生成提案/代码检索，不允许直接执行 shell 或推送。
@@ -131,6 +134,11 @@
   - `apm.fix.enabled`（`confirm-fix` / `auto-fix` / `autonomous` 为 true）
 - 阶段：`off` / `readonly` / `confirm-fix` / `auto-fix` / `autonomous`（`SystemConfigService.java:322-332`）；当前默认 `apm.fix.enabled=false`（`application.yml:87`），修复接口未启用。
 - 密钥：`ai.apiKey` / `fix.token` 通过 `SecretStore` 以 AES-256-GCM 加密保存到 `system-config.secrets.json` + `system-config.secrets.key`（`SecretStore.java:31-110`）；环境变量 `DASHSCOPE_API_KEY` / `APM_FIX_GIT_TOKEN` 优先级更高（`SystemConfigService.java:498-503,637`）。
+- 配置双入口：所有 `apm.ai.*` 配置（含新增 `apm.ai.engine`）都必须同时支持**系统设置页面修改**与**配置文件修改**：
+  - 页面：`SystemSettings.vue`（默认配置 `SystemSettings.vue:1051-1076`、加载 `1124-1146`、保存 `1158-1186`）→ `PUT /api/config` → `SystemConfigService.updateConfig/updateAll`（`SystemConfigService.java:521-564`）→ `system-config.json`，重启后生效。
+  - 配置文件：`application.yml`（`apm.ai.*` 默认值，`application.yml:49-81`）；也可直接编辑 `system-config.json`（与页面保存同一文件、同一结构）。
+  - 启动加载：`SystemConfigEnvironmentPostProcessor`（`SystemConfigEnvironmentPostProcessor.java:51-95`）把 `system-config.json` 的 `ai.*` 映射为 `apm.ai.*` 注入 Environment；`SystemConfigService`（`SystemConfigService.java:46-98,183-221`）提供 `@Value` 默认值、缺失字段补齐（如 `ensureAiLlmFields`/`ensureAiAutonomy`，新字段需加同类迁移）与校验归一化（`normalizeLlmParams` 等，`400-459`）。
+  - 优先级：系统属性/环境变量 > `system-config.json` > `application.yml`；页面保存的值写入 `system-config.json`，会覆盖 `application.yml` 同名项。非法值、缺失字段需归一化到安全默认值并记录告警。
 - `system-config.json`、`*.secrets.json`、`*.secrets.key` 已在 `.gitignore` 中忽略；禁止提交任何密钥。
 - 当前仓库未包含本地运行配置（`system-config.json` 为本地忽略文件），因此文档不再记录具体端点/模型值；测试应使用当前系统设置或环境变量注入的 OpenAI 兼容端点和模型。
 
@@ -286,7 +294,7 @@
 1. **引擎抽象与灰度**
    - 新增 `AiEngine` 接口，现有 `AnalysisAgent`/`LogAnalyzer`/`ConversationQueryEngine` 的调用路径通过接口适配；`apm.ai.engine=legacy`（默认）或 `agentscope`。
    - AgentScope 初始化失败、调用超时、解析异常时自动回退 Legacy，保证 `/api/ai/analyze`、`/api/ai/query`、`/api/ai/token-stats` 可用。
-   - 引擎选择属于运维配置（`application.yml`/环境变量/系统属性），**不放入系统设置 UI**；`ai.autonomy.stage` 继续作为唯一自动化门禁。
+   - 引擎选择与其他 `apm.ai.*` 配置一样支持双入口：系统设置页（`config.ai.engine`，保存到 `system-config.json`，重启生效）与配置文件（`application.yml` 默认值 / 直接编辑 `system-config.json`；环境变量/系统属性优先）。`ai.autonomy.stage` 继续作为唯一自动化门禁，`engine` 只切换只读分析实现，不能绕过阶段限制。
 
 2. **只读工具与权限边界**
    - 将现有 `AnalysisTool`/`ReadOnlyTools` 包装为 AgentScope `AgentTool`/`ToolBase`：只暴露日志/链路/指标/数据库元数据等只读查询，不提供 shell、文件写入、Git 写操作。
@@ -331,14 +339,14 @@
 | 阶段 | 范围 | 主要工作 | 验收 |
 | --- | --- | --- | --- |
 | Phase 0（1–2 人日） | 技术验证 / 依赖 spike | 在 `apm-server-ai` 临时/分支加 `agentscope-core` + `agentscope-harness` + `agentscope-extensions-model-openai`，核对 `dependency:tree`、Agent 模块依赖树不变、fat jar 体积与启动时间；验证 Boot BOM 下 Jackson 2.20.2 是否兼容（必要时覆盖 2.21.1 并回归 OpenSearch）；验证 `HarnessAgent` 只读关闭项无落盘/无额外工具/无额外 LLM 调用，以及当前模型端点的原生 tool calling、流式、`usage` 字段与 `topP/topK/seed/extraBody/stop` 参数 | 明确依赖与版本结论；Harness 只读装配结论；模型参数兼容性结论；jar 体积/许可证评估；默认行为保持 `apm.ai.engine=legacy` |
-| Phase 1（2–4 人日 + 回归 1–2） | 只读分析 | `AiEngine` 抽象、`AgentScopeEngine`、`HarnessAgent` 只读装配（显式关闭 Harness 附加能力）、只读工具适配（复用 `ReadOnlyTools` 边界）、`ChatUsage`→`TokenUsage` 映射、缓存/Token 记录、失败回退、配置解析 | `/api/ai/analyze` 结构不变；Token 与 Legacy 统计口径一致或差异有说明；缓存命中 0 Token + `cacheHit=true`；禁用 AgentScope/超时/异常自动回退；无 `.agentscope` 落盘与未计入 LLM 调用；`ai.autonomy.stage` 行为不变 |
+| Phase 1（2–4 人日 + 回归 1–2） | 只读分析 | `AiEngine` 抽象、`AgentScopeEngine`、`HarnessAgent` 只读装配（显式关闭 Harness 附加能力）、只读工具适配（复用 `ReadOnlyTools` 边界）、`ChatUsage`→`TokenUsage` 映射、缓存/Token 记录、失败回退、`apm.ai.engine` 双入口配置（页面 + 配置文件） | `/api/ai/analyze` 结构不变；Token 与 Legacy 统计口径一致或差异有说明；缓存命中 0 Token + `cacheHit=true`；超时/异常自动回退 Legacy；无 `.agentscope` 落盘与未计入 LLM 调用；`ai.autonomy.stage` 行为不变；系统设置页与 `application.yml`/`system-config.json` 均能切换引擎并重启生效，非法值回退 `legacy` |
 | Phase 2 | 对话查询 + 会话 | 接入查询工具与 Harness `AgentStateStore`（Redis/JSON）；按需启用 workspace/plan mode/skills 等 Harness 能力并纳入 Token/审计；超时、步数、结果上限 | 多轮会话恢复、用户/会话隔离、缓存与 Token 不回归 |
 | Phase 3 | 修复 Agent | HarnessAgent 提案生成/只读代码检索增强（可用 plan mode/只读 workspace），仍由 `FixPipeline` 执行；可选沙箱 | 提案 schema 兼容、路径/编译门禁通过、阶段门禁生效、失败可回退 `CodeAgentService` |
 | Phase 4 | 生产加固 | 分布式状态存储、Durable 长任务、OTel/可观测性、Token 统计持久化（可选） | 重启/多副本恢复、观测完善、运维手册更新 |
 
 ### 4.4 回滚与降级
 
-- 配置级回滚：`apm.ai.engine=legacy` 即可切回现有 `LlmClient`/`AnalysisAgent`；无需回滚依赖版本（但需保留启动兼容）。
+- 配置级回滚：通过系统设置页或配置文件将 `apm.ai.engine` 切回 `legacy` 并重启，即可回到现有 `LlmClient`/`AnalysisAgent`；无需回滚依赖版本（但需保留启动兼容）。
 - 运行时降级：AgentScope 调用异常/超时自动回退 Legacy 并记录告警，不改变现有 `/api/ai/*` 响应结构。
 - 发布隔离：AgentScope 引入作为独立里程碑，不与存储/配置修复混合；如 Phase 0 发现无法解决 Jackson 2 兼容、体积或许可问题，则停止内嵌，改用第六章 sidecar 方案。
 
@@ -370,6 +378,7 @@
 - [ ] Harness 记忆/压缩额外 LLM 调用是否禁用或计入 Token。
 - [ ] `apm-all-in-one` fat jar 体积、启动时间、依赖许可证审计；确认可排除的未使用传递依赖。
 - [ ] Phase 1 验收：`/api/ai/analyze`、`/api/ai/query`、`/api/ai/token-stats` 返回结构不变；缓存命中 0 Token + `cacheHit=true`；AgentScope 失败自动回退 Legacy。
+- [ ] `apm.ai.engine` 双入口验证：系统设置页可保存并在重启后生效（`/api/config` 返回、`system-config.json` 写入 `ai.engine`）；`application.yml` 修改（`system-config.json` 无覆盖时）与直接编辑 `system-config.json` 均生效；系统属性/环境变量优先级最高；非法值归一化为 `legacy` 并告警。
 - [ ] 工具白名单、参数/结果截断、`ai.autonomy.stage` 各阶段行为（off/readonly/confirm-fix/auto-fix/autonomous）验证。
 - [ ] Phase 2/3 的 AgentStateStore 隔离与 `FixPipeline` 门禁回归。
 - [ ] 未回归的既有项：MySQL 存储模式、`system-config.json` PUT 保存并重启生效、`/api/ai/fix/*` 完整链路、UI 全页面人工走查。
@@ -413,7 +422,7 @@
 - 旧基线：根 POM 为 Spring Boot 2.7.18、`java.version=1.8`，`apm-server-ai` / `apm-all-in-one` Java 11；Server 业务代码 Jackson 2（`com.fasterxml.jackson.*`）；`storage-opensearch` 通过 `-Dapm.opensearch` profile 隔离；`start-server.cmd` 指向 JDK 8。
 - 旧结论：AgentScope 2.0.5 要求 JDK 17+，`agentscope-spring-boot-starter:2.0.5` 基于 Boot 4.0.1；在 Boot 2.7 + Jackson 2/Reactor 3.4/SLF4J 1.7/SnakeYAML 1.x 下无法直接内嵌，因此推荐方案 A（sidecar），方案 B（仅升 JDK 17）不足以解决依赖冲突，方案 C（升级 Boot 4 + JDK 17 + Jackson 3 + MyBatis-Plus Boot4）估算 8–15 人日。
 - 旧 Block 清单中的升级工作（POM 拆分、Java 17、Jakarta 迁移、`EnvironmentPostProcessor`/`AutoConfiguration.imports`、Jackson 3、H2 Console 模块、OpenSearch 默认化）已按方案 C 完成并验证。
-- 旧评估中仍保留有效的内容：AgentScope 2.0.5 模块/依赖事实、Harness 额外 LLM 调用需统计或关闭、Token 字段映射规则、只读工具边界与密钥不落日志/不入 UI 等原则。
+- 旧评估中仍保留有效的内容：AgentScope 2.0.5 模块/依赖事实、Harness 额外 LLM 调用需统计或关闭、Token 字段映射规则、只读工具边界与密钥不落日志/界面仅脱敏显示等原则。
 
 ---
 

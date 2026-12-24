@@ -18,7 +18,7 @@
 
 - 引入 **`agentscope-harness:2.0.5`** + `agentscope-core:2.0.5` + `agentscope-extensions-model-openai:2.0.5`，**只加到 `apm-server-ai`**，不引入 `agentscope-spring-boot-starter`。
 - 默认 `apm.ai.engine=legacy`，现有 `LlmClient` + `AnalysisAgent` 路径完全不变。
-- 运维显式设置 `apm.ai.engine=agentscope` 时，只读分析走 **AgentScope `HarnessAgent`** + 只读工具。
+- 系统设置页或配置文件（`application.yml` / `system-config.json`；环境变量/系统属性优先）将 `apm.ai.engine` 设为 `agentscope` 时，只读分析走 **AgentScope `HarnessAgent`** + 只读工具；所有新增配置项都必须同时支持页面修改与配置文件修改，重启生效。
 - Phase 1 使用 `HarnessAgent` 作为统一 Agent 入口，但按只读/单轮分析场景**显式关闭所有 Harness 附加能力**：
   - 关闭文件系统/shell/Web 工具、MCP/tools.json、skills、subagents、plan mode、workspace context/AGENTS.md 注入、at-path expansion；
   - 关闭 memory tools、memory flush/consolidation hooks、compaction、tool result eviction、transcript；
@@ -41,7 +41,7 @@
 - `apm-protocol` / `apm-common` / `apm-agent` / `demo-app` 保持 Java 8 字节码与运行兼容；AgentScope 依赖只能进 `apm-server-ai`（Server 侧 JDK 17）。
 - 保留 `com.apm:*` 坐标、`com.apm.*` 包名、`apm.*` 配置前缀；品牌显示名保持 `apm-ai`。
 - 密钥只来自现有 `system-config.secrets.json`（AES-GCM）/环境变量/`application.yml` 占位解析结果；禁止在日志、异常、响应、提交历史中出现真实密钥。
-- `apm.ai.engine` 属于运维配置，不加入系统设置 UI；`ai.autonomy.stage` 继续负责阶段门禁。
+- `apm.ai.engine` 属于普通可配置项：必须支持系统设置页修改（`SystemSettings.vue` → `PUT /api/config` → `system-config.json`）和配置文件修改（`application.yml` / 直接编辑 `system-config.json`；系统属性/环境变量优先）；`ai.autonomy.stage` 继续负责阶段门禁，`engine` 只选择只读分析实现。
 - `apm.fix.enabled` 默认 `false`、`application.yml:87` 不改；`apm.storage.type` 默认 `opensearch` 不改。
 - 新业务代码继续使用 Jackson 3（`tools.jackson.*`）；AgentScope 的 Jackson 2 类型不得泄漏到 Controller/DTO。
 
@@ -119,15 +119,24 @@
 
 1. `AiProperties` 增加 `engine` 字段（`apm.ai.engine`）：
    - 取值 `legacy`（默认）/ `agentscope`；未知值回退 `legacy` 并 warn。
-   - 不加入系统设置 UI，不修改 `/api/config` 返回结构。
 2. `application.yml` 的 `apm.ai` 下增加注释/默认值：
    ```yaml
    ai:
      enabled: true
-     engine: legacy   # legacy | agentscope（运维开关，不在系统设置 UI 中暴露）
+     engine: legacy   # legacy | agentscope（系统设置页与配置文件均可修改；重启生效）
    ```
    保留现有 `llm.*`、`cache.*`、`analysis.agent.*` 配置；首版复用 `llm.timeoutMs`、`llm.maxTokens`、`analysis.agent.maxSteps`、`maxToolCallsPerStep`、`maxToolResultChars`、`maxDurationMs`。
-3. `AiConfig`：
+3. **配置双入口（页面 + 配置文件）**——所有新增 `apm.ai.*` 配置项都必须按此链路接入：
+   - `SystemConfigService`（`apm-server-core`）：
+     - 增加 `@Value("${apm.ai.engine:legacy}") private String aiEngine;`。
+     - `buildAiSection()` 在 `ai` 节点下写入 `engine`（与 `enabled`/`llm` 等并列）；`ensureSection`/新增 `ensureAiEngineField()` 兼容旧 `system-config.json`（缺失时用当前默认值补齐并保存，参考 `ensureAiLlmFields`/`ensureAiAutonomy`）。
+     - 新增 `normalizeEngine()`：仅允许 `legacy`/`agentscope`（去空白），未知值归一化为 `legacy` 并记录不含密钥的 warn；在 `init()`、`updateConfig()`、`updateAll()` 的 AI 归一化流程调用。
+     - `GET /api/config`、`GET /api/config/ai` 返回 `ai.engine`；`PUT /api/config`、`PUT /api/config/ai` 接收 `ai.engine` 并保存到 `system-config.json`（非密钥字段，明文保存）。
+   - `SystemConfigEnvironmentPostProcessor`：增加 `putScalar(props, "apm.ai.engine", ai.get("engine"));`，把 JSON 中的 `ai.engine` 注入为 Spring 属性 `apm.ai.engine`；优先级保持 **系统属性/环境变量 > `system-config.json` > `application.yml`**。
+   - `SystemSettings.vue`（AI 配置页）：新增“分析引擎”配置项（`config.ai.engine`），选项 `legacy`（默认，现有 `LlmClient`/`AnalysisAgent`）与 `agentscope`（只读分析走 `HarnessAgent`，失败自动回退 `legacy`）；默认配置与 `loadConfig()` 补齐 `engine: 'legacy'`；保存随现有 `PUT /api/config` 提交；字段提示“保存后重启生效；不改变自动化阶段权限；不可用时自动回退 legacy”。密钥仍仅显示脱敏值。
+   - 配置文件修改：`application.yml` 中 `apm.ai.engine` 为默认值（`system-config.json` 无同名覆盖时生效）；直接编辑 `system-config.json` 的 `ai.engine` 与页面保存等价；环境变量/系统属性优先。页面保存后重启生效（与现有配置一致）。
+   - 后续 Phase 2/3 新增的任何 AgentScope 配置（如状态存储、harness 能力开关）同样必须同步 `AiProperties`、`application.yml`、`SystemConfigService`、`SystemConfigEnvironmentPostProcessor`、`SystemSettings.vue` 与文档，不得只做单一入口。
+4. `AiConfig`：
    - 保持 `@AutoConfiguration` + `@ConditionalOnProperty(prefix="apm.ai", name="enabled", havingValue="true")`。
    - 仅在 `apm.ai.engine=agentscope` 时创建 AgentScope 相关 Bean（如 `AgentScopeModelFactory`、`AgentScopeAnalysisEngine`）；默认 legacy 时不加载/不初始化 AgentScope 运行路径。
    - 不引入 starter 自动配置；避免与 `AiConfig` 重复 Bean。
@@ -294,11 +303,16 @@
   - [ ] `/api/ai/token-stats` 的 `analysis` 记录 Token 累加与多轮调用次数合理（与端点 usage 对照）。
   - [ ] `GET /api/ai/test`、`POST /api/ai/query` 行为不变。
 - [ ] 回退验证：故意设置错误的 endpoint/超时/非法响应，`apm.ai.engine=agentscope` 下仍由 Legacy 返回结果，日志有 warn 且不含密钥。
+- [ ] 配置双入口验证：
+  - [ ] 系统设置页：AI 配置页显示并可修改“分析引擎”；保存后 `system-config.json` 写入 `ai.engine`，`GET /api/config`/`GET /api/config/ai` 返回该值，重启后生效（legacy ↔ agentscope）。
+  - [ ] 配置文件：`application.yml` 修改 `apm.ai.engine` 在无 `system-config.json` 同名覆盖时生效；直接编辑 `system-config.json` 的 `ai.engine` 与页面保存等价；环境变量/系统属性优先于两者。
+  - [ ] 非法值（如 `foo`）经页面保存或配置文件加载后归一化为 `legacy` 并记录 warn，不影响 `/api/ai/analyze`。
+  - [ ] 所有新增配置项（Phase 1 为 `apm.ai.engine`）在页面与配置文件中名称/结构一致，密钥仍脱敏且不落日志。
 - [ ] 阶段门禁验证：`ai.autonomy.stage=off` 时禁用 AI；`readonly`/`confirm-fix`/`auto-fix`/`autonomous` 不改变只读分析边界；`apm.fix.enabled=false` 时 `/api/ai/fix/*` 不启用。
 - [ ] 存储/上报回归：默认 OpenSearch 模式下 `/api/traces`、`/api/traces/{id}`、`/api/logs`、`/api/metrics`、`/api/topology`、demo gRPC 上报、Redis setget 正常；H2 模式启动与 `/h2-console/` 正常。
-- [ ] 浏览器 UI 手工走查 AI 相关页面；`/api/config` 仍脱敏返回。
+- [ ] 浏览器 UI 手工走查 AI 相关页面，含系统设置页修改并保存“分析引擎”；`/api/config` 仍脱敏返回。
 - [ ] 构建回归：Server JDK 17、Agent JDK 8、demo-app JDK 8 全部成功。
-- [ ] 文档更新：README/`AGENTS.md` 补充 `apm.ai.engine` 配置与验收命令；不提交任何密钥或本地运行文件。
+- [ ] 文档更新：README/`AGENTS.md` 补充 `apm.ai.engine` 配置（页面入口与 `application.yml`/`system-config.json` 配置、优先级、重启生效）与验收命令；不提交任何密钥或本地运行文件。
 
 ### 回归命令（沿用当前约定）
 
@@ -325,11 +339,12 @@ mvn -f demo-app/pom.xml package -DskipTests
 | 事件流/Token 统计缺失 | `ModelCallEndEvent` 不产出或漏计 | 增加 `Model` 包装层记录 `ChatResponse.getUsage()`；以真实端点对照验收 | Phase 0/1 |
 | 依赖体积/许可 | fat jar 明显膨胀或存在不可接受许可证 | 记录清单；只使用 core + harness + openai 扩展，不引入 starter/可选扩展；必要时排除未使用传递依赖或退回 sidecar | Phase 0 |
 | 超时/并发 | 请求长期阻塞、线程池耗尽 | 模型调用层超时 + 外层 `maxDurationMs` + 并发限制；超时回退 Legacy | Phase 1 压测/冒烟 |
+| 配置双入口不一致/优先级误用 | 页面保存的值覆盖 `application.yml` 导致 yml 修改看似无效；非法值导致引擎误切；页面/JSON/yml 字段名不一致 | 页面、`system-config.json`、`application.yml` 均经 `SystemConfigService` 校验归一化（非法值回退 `legacy` 并 warn）；`SystemConfigEnvironmentPostProcessor` 注入 `apm.ai.engine`；UI 提示重启生效与优先级；验收覆盖页面/yml/JSON/环境变量四条路径 | Phase 1 验收 |
 | 密钥泄漏 | 日志/异常出现密钥或请求头 | 禁止输出密钥；检查 AgentScope/Harness debug/trace 日志；关闭 `enableAgentTracingLog`；`/api/config` 保持脱敏 | Phase 1 安全自查 |
 
 **回滚策略**：
 
-- 运维回滚：将 `apm.ai.engine` 改回 `legacy` 并重启，即回到现有 `LlmClient`/`AnalysisAgent` 路径；无需数据迁移。
+- 运维回滚：通过系统设置页或配置文件将 `apm.ai.engine` 改回 `legacy` 并重启，即回到现有 `LlmClient`/`AnalysisAgent` 路径；无需数据迁移。
 - 代码回滚：AgentScope 依赖只位于 `apm-server-ai/pom.xml`，回退该模块及新增 `agentscope` 包即可，不影响 Agent/common/protocol。
 - 如 Phase 0 决策门失败或生产出现不可控问题，回到设计文档第六章 sidecar 方案评估，不继续在 `master` 累积实验代码。
 
@@ -341,7 +356,7 @@ mvn -f demo-app/pom.xml package -DskipTests
 | --- | --- | --- |
 | 第 1–2 天 | Phase 0 依赖/HarnessAgent 只读装配/模型验证 spike | 依赖树、Harness 关闭项与无落盘断言、模型参数/事件结论、体积/许可记录、Go/No-Go 决策 |
 | 第 3–5 天 | Phase 1 引擎抽象、模型工厂、HarnessAgent 只读装配、工具适配、Prompt | `AiEngine`/`Router`/AgentScope 核心代码可编译 |
-| 第 6–7 天 | Token 统计、超时回退、配置开关、日志脱敏 | 端到端 `/api/ai/analyze` 可切换 |
+| 第 6–7 天 | Token 统计、超时回退、配置开关（`apm.ai.engine`：`AiProperties` + `application.yml` + `SystemConfigService` + `SystemConfigEnvironmentPostProcessor` + `SystemSettings.vue` 页面与配置文件双入口；非法值归一化）、日志脱敏 | 端到端 `/api/ai/analyze` 可切换，页面与配置文件均生效 |
 | 第 8–9 天 | 手工回归（OpenSearch/H2、gRPC、UI、Token/缓存、异常回退）与文档 | 验收通过，提交 PR |
 | 后续 | Phase 2（2–4 人日）、Phase 3（3–5 人日） | 按阶段评审决定 |
 
