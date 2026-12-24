@@ -1,18 +1,24 @@
 package com.apm.server.fix;
 
+import com.apm.server.agentscope.AgentScopeProperties;
+import com.apm.server.agentscope.DockerSandboxExecutor;
+import com.apm.server.ai.AiProperties;
 import com.apm.server.fix.dto.FixProposal;
 import com.apm.server.fix.dto.FixResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.Comparator;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 /**
  * 修复流水线 —— 编排完整修复流程：分支 → patch → 编译 → commit → push
@@ -23,13 +29,26 @@ public class FixPipeline {
 
     private final GitService gitService;
     private final FixProperties props;
+    private final AiProperties aiProperties;
+    private final AgentScopeProperties agentScopeProperties;
+    private final DockerSandboxExecutor sandboxExecutor;
 
     /** 内存存储修复任务状态 */
     private final ConcurrentHashMap<String, FixResult> results = new ConcurrentHashMap<>();
 
     public FixPipeline(GitService gitService, FixProperties props) {
+        this(gitService, props, null, null, null);
+    }
+
+    public FixPipeline(GitService gitService, FixProperties props,
+                       AiProperties aiProperties,
+                       AgentScopeProperties agentScopeProperties,
+                       DockerSandboxExecutor sandboxExecutor) {
         this.gitService = gitService;
         this.props = props;
+        this.aiProperties = aiProperties;
+        this.agentScopeProperties = agentScopeProperties;
+        this.sandboxExecutor = sandboxExecutor;
     }
 
     /**
@@ -43,6 +62,7 @@ public class FixPipeline {
         results.put(proposalId, result);
 
         File repoDir = null;
+        Path sandboxDir = null;
         try {
             // Step 1: 确保仓库就绪
             log.info("[FixPipeline] Step 1: Ensuring repository");
@@ -60,20 +80,36 @@ public class FixPipeline {
             }
             result.setBranch(fixBranch);
 
+            File workDir = repoDir;
+            if (isDockerSandboxEnabled()) {
+                if (sandboxExecutor == null) {
+                    throw new IllegalStateException("Docker sandbox is enabled but executor is not configured");
+                }
+                sandboxDir = createSandboxCopy(repoDir.toPath());
+                workDir = sandboxDir.toFile();
+                log.info("[FixPipeline] Using Docker sandbox workspace {}", sandboxDir);
+            }
+
             // Step 3: 应用代码变更
             log.info("[FixPipeline] Step 3: Applying {} code changes", proposal.getChanges().size());
             for (FixProposal.CodeChange change : proposal.getChanges()) {
                 if (change.getFixedCode() != null && !change.getFixedCode().isEmpty()) {
-                    applyChange(repoDir, change);
+                    applyChange(workDir, change);
                 }
             }
 
-            // Step 4: 编译验证（失败则中止，不允许推送）
+            // Step 4: 编译/扩展操作验证（失败则中止，不允许推送）
             if (props.getBuild().isEnabled()) {
                 result.setStatus("COMPILING");
-                log.info("[FixPipeline] Step 4: Compiling");
-                String buildOutput = compile(repoDir);
+                log.info("[FixPipeline] Step 4: Compiling{}", sandboxDir != null ? " in Docker sandbox" : "");
+                String buildOutput = compile(workDir, sandboxDir != null);
                 result.setBuildOutput(buildOutput);
+            }
+
+            // 沙箱内可能包含 Shell/任意文件修改；仅在成功后回写宿主机仓库
+            if (sandboxDir != null) {
+                log.info("[FixPipeline] Copying sandbox changes back to repository");
+                copyBack(sandboxDir, repoDir.toPath());
             }
 
             // Step 5: 提交并推送
@@ -100,6 +136,10 @@ public class FixPipeline {
                 } catch (Exception cleanupError) {
                     log.warn("[FixPipeline] Failed to reset working tree after failure: {}", cleanupError.getMessage());
                 }
+            }
+        } finally {
+            if (sandboxDir != null) {
+                deleteRecursively(sandboxDir);
             }
         }
 
@@ -200,12 +240,29 @@ public class FixPipeline {
     /**
      * 执行编译；非 0 退出或超时都会抛出异常以中止修复和推送。
      */
-    private String compile(File repoDir) throws IOException, InterruptedException {
+    private String compile(File repoDir, boolean sandbox) throws IOException, InterruptedException {
         String command = props.getBuild().getCommand();
         if (command == null || command.trim().isEmpty()) {
             throw new IllegalStateException("编译命令为空");
         }
         long timeoutMs = props.getBuild().getTimeoutMs();
+        if (sandbox) {
+            if (sandboxExecutor == null || agentScopeProperties == null) {
+                throw new IllegalStateException("Docker sandbox executor is not configured");
+            }
+            DockerSandboxExecutor.ExecutionResult result = sandboxExecutor.run(
+                    repoDir.toPath(),
+                    agentScopeProperties.getSandboxImage(),
+                    command.trim(),
+                    timeoutMs);
+            if (!result.isSuccess()) {
+                log.warn("[FixPipeline] Sandbox build failed with exit code {}: {}",
+                        result.getExitCode(), result.getOutput());
+                throw new IllegalStateException("Sandbox build failed with exit code "
+                        + result.getExitCode() + "\n" + result.getOutput());
+            }
+            return "[OK] Sandbox build succeeded\n" + result.getOutput();
+        }
         File outputFile = File.createTempFile("apm-fix-build-", ".log");
         try {
             ProcessBuilder pb = new ProcessBuilder(command.trim().split("\\s+"));
@@ -235,6 +292,109 @@ public class FixPipeline {
                 //noinspection ResultOfMethodCallIgnored
                 outputFile.delete();
             }
+        }
+    }
+
+    private boolean isDockerSandboxEnabled() {
+        if (aiProperties == null || agentScopeProperties == null) {
+            return false;
+        }
+        String stage = aiProperties.getAutonomy() == null ? null : aiProperties.getAutonomy().getStage();
+        String sandbox = agentScopeProperties.getSandbox();
+        return "autonomous".equalsIgnoreCase(stage) && "docker".equalsIgnoreCase(sandbox);
+    }
+
+    /**
+     * 复制仓库到临时工作目录；排除 .git/target/node_modules 等，避免污染宿主仓库。
+     */
+    private Path createSandboxCopy(Path repoRoot) throws IOException {
+        Path sourceRoot = repoRoot.toAbsolutePath().normalize();
+        Path sandbox = Files.createTempDirectory("apm-fix-sandbox-");
+        try (Stream<Path> stream = Files.walk(sourceRoot)) {
+            stream.sorted().forEach(source -> {
+                if (source.equals(sourceRoot)) {
+                    return;
+                }
+                Path relative = sourceRoot.relativize(source);
+                if (skipSandboxPath(relative)) {
+                    return;
+                }
+                Path target = sandbox.resolve(relative);
+                try {
+                    if (Files.isDirectory(source)) {
+                        Files.createDirectories(target);
+                    } else if (Files.isRegularFile(source) && !Files.isSymbolicLink(source)) {
+                        Files.createDirectories(target.getParent());
+                        Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING,
+                                StandardCopyOption.COPY_ATTRIBUTES);
+                    }
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            });
+        } catch (UncheckedIOException e) {
+            throw e.getCause();
+        }
+        return sandbox;
+    }
+
+    /**
+     * 仅在沙箱命令成功后，把沙箱内文件（含 Shell/任意文件修改）回写到宿主机仓库。
+     */
+    private void copyBack(Path sandbox, Path repoRoot) throws IOException {
+        Path targetRoot = repoRoot.toAbsolutePath().normalize();
+        try (Stream<Path> stream = Files.walk(sandbox)) {
+            stream.sorted().forEach(source -> {
+                if (source.equals(sandbox)) {
+                    return;
+                }
+                Path relative = sandbox.relativize(source);
+                if (skipSandboxPath(relative)) {
+                    return;
+                }
+                Path target = targetRoot.resolve(relative);
+                try {
+                    if (Files.isDirectory(source)) {
+                        Files.createDirectories(target);
+                    } else if (Files.isRegularFile(source)) {
+                        Files.createDirectories(target.getParent());
+                        Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING,
+                                StandardCopyOption.COPY_ATTRIBUTES);
+                    }
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            });
+        } catch (UncheckedIOException e) {
+            throw e.getCause();
+        }
+    }
+
+    private static boolean skipSandboxPath(Path relative) {
+        for (Path segment : relative) {
+            String name = segment.toString();
+            if (".git".equals(name) || "target".equals(name)
+                    || "node_modules".equals(name) || ".idea".equals(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void deleteRecursively(Path directory) {
+        if (directory == null || !Files.exists(directory)) {
+            return;
+        }
+        try (Stream<Path> stream = Files.walk(directory)) {
+            stream.sorted(Comparator.reverseOrder()).forEach(path -> {
+                try {
+                    Files.deleteIfExists(path);
+                } catch (IOException ignored) {
+                    // best effort
+                }
+            });
+        } catch (IOException ignored) {
+            // best effort
         }
     }
 

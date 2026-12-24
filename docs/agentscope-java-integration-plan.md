@@ -25,7 +25,7 @@
 - 系统设置页或配置文件（`application.yml` / `system-config.json`；环境变量/系统属性优先）将 `apm.ai.engine` 设为 `agentscope` 时，只读分析走 **AgentScope `HarnessAgent`** + 只读工具；所有新增配置项都必须同时支持页面修改与配置文件修改，重启生效。
 - 选择 `agentscope` 时，系统设置页联动显示（并有对应配置文件项）**状态存储**与**沙箱**两个下拉选择：
   - **状态存储** `apm.ai.agentscope.state-store`（下拉）：`memory`（默认，每请求新建 `InMemoryAgentStateStore`，不落盘）/ `json-file`（`JsonFileAgentStateStore`，目录由 `state-store-path` 指定，默认 `./data/agentscope/state`，本地单实例，已加入 `.gitignore` 并配置清理）/ `redis`（复用服务端共享 `spring.data.redis`，共享模块 `AgentScopeRedisStateStore` 写入 `apm:agentscope:` key；不引入 `agentscope-extensions-redis`；不可用时回退 `memory`；连接参数留空/0 使用共享配置，`redis-password` 走 `SecretStore`/`APM_AGENTSCOPE_REDIS_PASSWORD` 且 GET 脱敏）。
-  - **沙箱** `apm.ai.agentscope.sandbox`（下拉）：`none`（默认，不启用沙箱，不创建容器/不调用 Docker）/ `docker`（`DockerFilesystemSpec`，镜像由 `sandbox-image` 配置，默认 `ubuntu:22.04`，要求宿主机 `docker` CLI 可用）；**`docker` 仅与权限 4（`ai.autonomy.stage=autonomous`）配套使用**，其他阶段在配置归一化、页面和运行时均强制 `none`。Phase 1 只读分析仍不开放 shell/文件写；Phase 3 修复扩展操作（Shell / 任意文件修改）在 Docker 沙箱内执行，不直接写宿主机，Git 写仍由 `FixPipeline` 控制。
+  - **沙箱** `apm.ai.agentscope.sandbox`（下拉）：`none`（默认，不启用沙箱，不创建容器/不调用 Docker）/ `docker`（`DockerFilesystemSpec`，镜像由 `sandbox-image` 配置，默认 `ubuntu:22.04`，要求宿主机 `docker` CLI 可用）；**`docker` 仅与权限 4（`ai.autonomy.stage=autonomous`）配套使用**，其他阶段在配置归一化、页面和运行时均强制 `none`。Phase 1 只读分析仍不开放 shell/文件写；权限 4 + Docker 下 `FixPipeline` 在临时副本上应用变更并在容器内执行 `build.command`（可含 Shell / 任意文件修改），成功后回写宿主机并提交，Git 写仍由 `FixPipeline` 控制。
   - 切回 `legacy` 时上述配置保留但隐藏/不生效；非法值回退默认（state-store=`memory`、sandbox=`none`）并记录告警。
 - Phase 1 使用 `HarnessAgent` 作为统一 Agent 入口，但按只读/单轮分析场景**显式关闭 Harness 附加能力**（状态存储/沙箱仅按上述选择作为后端，不增加工具权限）：
   - 关闭文件系统/shell/Web 工具、MCP/tools.json、skills、subagents、plan mode、workspace context/AGENTS.md 注入、at-path expansion；
@@ -91,7 +91,7 @@
 - [x] `HarnessAgent` + `InMemoryAgentStateStore`（每请求新建）：无跨请求状态、调用后 `close()` 正常；默认 memory 无落盘。
 - [x] `JsonFileAgentStateStore(rootDirectory)`：仅写配置目录（实测 `target/agentscope-state-test`），未写 `~/.agentscope/state`；路径校验/非法回退 memory 已实现。
 - [x] `redis` 状态存储：不引入 `agentscope-extensions-redis`（Boot BOM 下 jedis 7.0.0 + redisson 4.2.0 + lettuce 6.8.2.RELEASE + Netty 4.2.10）；改用共享模块 `AgentScopeRedisStateStore` 复用服务端 `spring.data.redis`，已验证 `apm:agentscope:` 前缀与 `(userId, sessionId)` 隔离。
-- [x] `docker` 沙箱：当前环境无 Docker CLI，`isDockerAvailable()` 返回 false 并按受控失败回退 Legacy；容器生命周期/敏感挂载验证待有 Docker 环境补做。
+- [x] `docker` 沙箱：当前环境无 Docker CLI，`isDockerAvailable()` 返回 false 并按受控失败回退 Legacy；权限 4 + Docker 的 `FixPipeline` 已实现临时副本 + 容器内执行 `build.command`，容器生命周期/敏感挂载待有 Docker 环境补做。
 - [x] 当前 OpenAI 兼容端点原生 tool calling、非流式调用与 `usage` 字段解析通过；流式未单独验证。
 - [x] `HarnessAgent.streamEvents` 稳定产出 `ModelCallEndEvent`/`AgentResultEvent`，多轮调用 usage 按每次模型调用累加（实测 5 次模型调用）。
 - [x] `additionalBodyParams` 透传 `stop`、`top_k`、`extraBody` 已用本地 mock 端点实测：请求体包含 `top_k=7`、`stop=["STOP1","STOP2"]`、`enable_thinking=false`，核心 `temperature` 未被 extraBody 覆盖。
@@ -283,7 +283,7 @@
       - `memory`（默认）：每次分析请求新建 `InMemoryAgentStateStore`，不写 `~/.agentscope/state`，不创建 workspace 文件。
       - `json-file`：`new JsonFileAgentStateStore(Paths.get(stateStorePath))`，仅写用户配置目录（默认 `./data/agentscope/state`，校验非空/绝对路径/禁止仓库源码目录与系统敏感目录，目录加入 `.gitignore`）；失败时回退 `memory` 并告警（不静默写到默认 `~/.agentscope/state`）。
       - `redis`（复用服务端共享 `spring.data.redis`）：共享模块 `AgentScopeRedisStateStore` 基于 `StringRedisTemplate`，key 前缀 `apm:agentscope:`，按 `(userId, sessionId)` 隔离；连接/初始化失败时回退 `memory` 并告警，不影响本次只读分析。
-    - 沙箱说明：默认 `none` 不配置 `SandboxFilesystemSpec`、不调用 Docker；**`docker` 仅 `ai.autonomy.stage=autonomous` 时生效**，其他阶段强制 `none`。`docker` 时通过 `HarnessAgent.builder().filesystem(...)` 挂载 `DockerFilesystemSpec`（镜像 `sandboxImage`，默认 `ubuntu:22.04`，要求宿主机 `docker` CLI 可用）；Phase 1 只读分析仍关闭 shell/文件写工具，**Phase 3 修复扩展操作（Shell / 任意文件修改）在 Docker 沙箱内执行，不直接写宿主机**；Docker 不可用/启动失败时按受控失败回退 Legacy（不静默改用本机可写文件系统）。
+    - 沙箱说明：默认 `none` 不配置 `SandboxFilesystemSpec`、不调用 Docker；**`docker` 仅 `ai.autonomy.stage=autonomous` 时生效**，其他阶段强制 `none`。`docker` 时通过 `HarnessAgent.builder().filesystem(...)` 挂载 `DockerFilesystemSpec`（镜像 `sandboxImage`，默认 `ubuntu:22.04`，要求宿主机 `docker` CLI 可用）；Phase 1 只读分析仍关闭 shell/文件写工具，**权限 4 + Docker 下 `FixPipeline` 在临时副本上应用变更并在容器内执行 `build.command`（可含 Shell / 任意文件修改），成功后回写宿主机并提交**；Docker 不可用/启动失败时按受控失败回退 Legacy（不静默改用本机可写文件系统）。
     - 不启用 plan mode、MCP、skills、subagents、memory/consolidation。
     - `RuntimeContext` 传入本轮唯一 `sessionId`（如 `analysis-<uuid>`）与 `userId`（如 `"apm-analysis"`），请求结束即丢弃，不跨请求复用。
   - 用 `harnessAgent.streamEvents(messages, runtimeContext)` 启动，收集：
@@ -335,7 +335,7 @@
 ### 阶段 3：修复 Agent 增强（3–5 人日，后续）
 
 - 保持 `FixController`/`CodeAgentService`/`FixPipeline` 现有执行链不变；HarnessAgent 仅作为提案生成/代码检索增强（可评估 Harness 的 workspace 只读上下文、plan mode、skills 作为只读知识源），产物仍为标准 `FixProposal`，由 `FixPipeline` 做路径校验、补丁匹配、编译门禁、commit/push。
-- 沙箱 `none|docker` 在权限 4 下可用；Phase 3 的 Shell / 任意文件修改等扩展操作在 Docker 沙箱内执行，不直接写宿主机；Git 写仍由 `FixPipeline` 执行；任何宿主机写工具或命令执行能力仍不开放；遵守 `ai.autonomy.stage` 与 `fix.enabled` 条件。
+- 沙箱 `none|docker` 在权限 4 下可用；权限 4 + Docker 下 `FixPipeline` 在临时副本上应用变更并在容器内执行 `build.command`（Shell / 任意文件修改），成功后回写宿主机并提交；Git 写仍由 `FixPipeline` 执行；遵守 `ai.autonomy.stage` 与 `fix.enabled` 条件。
 - 必须受 `ai.autonomy.stage` 与 `apm.fix.enabled` 双重门禁；默认保持关闭。
 
 ### 阶段 4：生产加固（可选，另计）
@@ -352,7 +352,7 @@
 - [x] 共享模块 `apm-server-harness` 依赖树含 `agentscope-core:2.0.5`、`agentscope-harness:2.0.5` 与 `agentscope-extensions-model-openai:2.0.5`，无 `protobuf-java` 4.x；gRPC/protobuf 版本未变化；harness 仅新增自身 jar（或差异有说明）；`apm-server-ai`/`apm-server-fix` 依赖树通过传递获得相同版本。
 - [x] `HarnessAgent` 按 Phase 1 只读关闭项构建成功，不创建/写入 workspace 或 `~/.agentscope/state`，不注册内置工具、不产生额外 LLM 调用（隐藏 `wait_async_results` 已移除）。
 - [x] 状态存储后端结论明确：`memory`（无落盘）与 `json-file`（仅写指定目录）通过；`redis` 复用服务端共享 Spring Data Redis（`apm:agentscope:` 前缀、`(userId, sessionId)` 隔离），不引入 `agentscope-extensions-redis`。
-- [x] 沙箱结论明确：`none` 不调用 Docker；`docker` 仅权限 4（`autonomous`）生效，其他阶段强制 `none`；当前环境无 Docker CLI，`docker` 受控失败回退 Legacy 已验证；容器生命周期/敏感挂载待有 Docker 环境补验。仅作为 filesystem/workspace 隔离后端，不开放 shell/写工具。
+- [x] 沙箱结论明确：`none` 不调用 Docker；`docker` 仅权限 4（`autonomous`）生效，其他阶段强制 `none`；当前环境无 Docker CLI，`docker` 受控失败回退 Legacy 已验证；权限 4 + Docker 的 `FixPipeline` 已实现临时副本 + 容器内执行 `build.command`（Shell/任意文件修改）并成功后回写；容器生命周期/敏感挂载待有 Docker 环境补验。
 - [x] `apm-agent` 16 模块仍可用 JDK 8 构建（`JAVA_HOME=D:\jdk mvn -pl apm-agent/apm-agent-all -am package -DskipTests`），依赖树不含 AgentScope，protobuf 仍为 3.24.4。
 - [x] Server 13 模块（含新增 `apm-server-harness`）在 JDK 17 下构建成功，fat jar 可启动；jar 约 103.6 MB（含共享 Redis starter，较仅 core/harness 增加约 10 MB）、启动约 5.5 秒已记录，许可证清单待审计。
 - [x] 当前模型端点真实调用通过：原生 tool calling、最终结果解析、`usage` 采集已实测；`stop/top_k/extraBody` 行为待逐项补验。

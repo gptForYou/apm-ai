@@ -41,6 +41,12 @@ public class AgentScopeAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
+    public DockerSandboxExecutor dockerSandboxExecutor(AgentScopeSandboxFactory sandboxFactory) {
+        return new DockerSandboxExecutor(sandboxFactory);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
     public AgentScopeHarnessFactory agentScopeHarnessFactory(
             @Value("${apm.ai.engine:legacy}") String engine) {
         return new AgentScopeHarnessFactory(engine);

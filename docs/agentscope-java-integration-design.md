@@ -54,7 +54,7 @@
    - 模块依赖方向 `core -> ai/fix -> agentscope`，共享模块不反向依赖 `core`/`ai`/`fix`，避免循环依赖；`apm-server-core` 通过现有对 `apm-server-ai`/`apm-server-fix` 的依赖传递获得该模块，`apm-all-in-one` 无需改动。
 7. **状态存储与沙箱可选配置（Phase 0 已给出结论）**
    - 状态存储默认 `memory`（每请求新建 `InMemoryAgentStateStore`，无落盘）；`json-file` 使用 `JsonFileAgentStateStore(rootDirectory)`，目录可配置（默认 `./data/agentscope/state`，本地单实例，已加入 `.gitignore` 并做路径校验）；**`redis` 复用服务端共享的 Spring Data Redis（`spring.data.redis.*`）**，由共享模块内的 `AgentScopeRedisStateStore` 实现 `AgentStateStore`，key 前缀 `apm:agentscope:`、按 `(userId, sessionId)` 隔离，不引入 `agentscope-extensions-redis` 的 Jedis/Redisson/Lettuce 三套客户端；Redis 未配置/连接失败时回退 `memory` 并告警。
-   - 沙箱默认 `none`（不配置 `SandboxFilesystemSpec`、不调用 Docker）；**`docker` 仅与权限 4（`ai.autonomy.stage=autonomous`）配套使用**，其他阶段在配置归一化、页面和运行时均强制 `none`。`docker` 使用 harness 内置 `DockerFilesystemSpec`/`DockerSandboxClient`（默认镜像 `ubuntu:22.04`，要求宿主机 `docker` CLI 可用），通过 `HarnessAgent.builder().filesystem(...)` 挂载。**Phase 1 只读分析仍显式关闭 filesystem/shell/web 工具，不授予 shell/文件写/Git 写；Phase 3 修复扩展操作（Shell / 任意文件修改）在 Docker 沙箱内执行，不直接写宿主机，Git 写仍由 `FixPipeline` 控制。** 当前开发机无 Docker CLI，Phase 0 已验证不可用时受控失败并回退 Legacy（不静默改用本机可写文件系统）。`agentscope-extensions-sandbox:2.0.5` 是 Kubernetes/AgentRun/Daytona/E2B 聚合模块，不用于首版。
+   - 沙箱默认 `none`（不配置 `SandboxFilesystemSpec`、不调用 Docker）；**`docker` 仅与权限 4（`ai.autonomy.stage=autonomous`）配套使用**，其他阶段在配置归一化、页面和运行时均强制 `none`。`docker` 使用 harness 内置 `DockerFilesystemSpec`/`DockerSandboxClient`（默认镜像 `ubuntu:22.04`，要求宿主机 `docker` CLI 可用），通过 `HarnessAgent.builder().filesystem(...)` 挂载。**Phase 1 只读分析仍显式关闭 filesystem/shell/web 工具；权限 4 + Docker 下 `FixPipeline` 已改为在临时副本上应用变更、在 Docker 容器内执行 `build.command`（可包含 Shell / 任意文件修改），成功后回写宿主机并提交，失败不回写；Git 写仍由 `FixPipeline` 控制。** 当前开发机无 Docker CLI，Phase 0 已验证不可用时受控失败并回退 Legacy（不静默改用本机可写文件系统）。`agentscope-extensions-sandbox:2.0.5` 是 Kubernetes/AgentRun/Daytona/E2B 聚合模块，不用于首版。
 
 ### 0.3 最终路线：在已完成升级的基础上直接内嵌
 
@@ -397,7 +397,7 @@
 | Phase 0（1–2 人日） | 技术验证 / 依赖 spike | 新建共享模块 `apm-server-harness` 并接入 `apm-server-ai`/`apm-server-fix` 依赖，在共享模块加 `agentscope-core` + `agentscope-harness` + `agentscope-extensions-model-openai`，核对 `dependency:tree`（无循环依赖、`ai`/`fix` POM 无直接 AgentScope 坐标）、Agent 模块依赖树不变、fat jar 体积与启动时间；验证 Boot BOM 下 Jackson 2.20.2 是否兼容（必要时覆盖 2.21.1 并回归 OpenSearch）；验证 `HarnessAgent` 只读关闭项无落盘/无额外工具/无额外 LLM 调用，当前模型端点的原生 tool calling、流式、`usage` 字段与 `topP/topK/seed/extraBody/stop` 参数；验证状态存储后端（`memory`/`json-file`；`redis` 复用服务端共享 Spring Data Redis，不引入 `agentscope-extensions-redis`）与沙箱后端（`none`/`docker` 及 Docker 不可用回退） | 明确依赖与版本结论；共享模块装配与 Bean 无重复；Harness 只读装配与状态存储/沙箱结论；模型参数兼容性结论；jar 体积/许可证评估；默认行为保持 `apm.ai.engine=legacy` |
 | Phase 1（2–4 人日 + 回归 1–2） | 只读分析 | 在共享模块实现 `AgentScopeProperties`/`AgentScopeAutoConfiguration`/模型/状态存储/沙箱/Harness 工厂与工具 SPI；`ai` 侧实现 `AiEngine` 抽象、`AgentScopeEngine`、`HarnessAgent` 只读装配（显式关闭 Harness 附加能力，按配置选择状态存储与沙箱后端）、只读工具适配（复用 `ReadOnlyTools` 边界）、`ChatUsage`→`TokenUsage` 映射、缓存/Token 记录、失败回退；`ai` 与 `fix` 均显式依赖共享模块（`fix` 行为不变）；`apm.ai.engine` 与 `apm.ai.agentscope.state-store/state-store-path/redis-*/sandbox/sandbox-image` 双入口配置（页面联动下拉 + 配置文件） | `/api/ai/analyze` 结构不变；Token 与 Legacy 统计口径一致或差异有说明；缓存命中 0 Token + `cacheHit=true`；超时/异常自动回退 Legacy；默认 memory+none 无 `.agentscope` 落盘/无 Docker 调用/无未计入 LLM 调用；`json-file` 仅写配置目录；`redis` 不可用回退 memory；`docker` 不可用回退 Legacy 且不开放 shell/写工具；`ai.autonomy.stage` 行为不变；系统设置页与 `application.yml`/`system-config.json` 均能配置引擎/状态存储/沙箱并重启生效，非法值归一化；`fix` 模块编译与现有链路不受影响 |
 | Phase 2 | 对话查询 + 会话 | 接入查询工具并复用可配置 `AgentStateStore` 做跨轮会话恢复；补齐 `(userId, sessionId)` 隔离、清理与 `redis` 评估；按需启用 workspace/plan mode/skills 等 Harness 能力并纳入 Token/审计；超时、步数、结果上限 | 多轮会话恢复、用户/会话隔离、缓存与 Token 不回归 |
-| Phase 3 | 修复 Agent | `apm-server-fix` 复用共享模块的 Harness 工厂/工具 SPI，实现提案生成/只读代码检索增强（可用 plan mode/只读 workspace，可结合 `docker` 沙箱隔离），仍由 `FixPipeline` 执行 | 提案 schema 兼容、路径/编译门禁通过、阶段门禁生效、失败可回退 `CodeAgentService` |
+| Phase 3 | 修复 Agent | `apm-server-fix` 复用共享模块的 Harness 工厂/工具 SPI，实现提案生成/只读代码检索增强；权限 4 + Docker 时 `FixPipeline` 在临时副本上应用变更并在容器内执行 `build.command`（Shell/任意文件修改），成功后回写并提交 | 提案 schema 兼容、路径/编译门禁通过、阶段门禁生效、失败可回退 `CodeAgentService` |
 | Phase 4 | 生产加固 | 分布式状态存储、Durable 长任务、OTel/可观测性、Token 统计持久化（可选） | 重启/多副本恢复、观测完善、运维手册更新 |
 
 ### 4.4 回滚与降级
@@ -434,7 +434,7 @@
 **未完成/待后续**
 
 - `agentscope-extensions-redis` 的 `RedisAgentStateStore` 未使用；当前 Redis 状态存储为共享模块自定义 `AgentScopeRedisStateStore`（基于服务端共享 `StringRedisTemplate`），已验证 `apm:agentscope:` 前缀与 `(userId, sessionId)` 隔离。
-- Docker 可用环境下的容器生命周期/敏感挂载验证未执行（当前无 Docker CLI）。
+- Docker 可用环境下的容器生命周期/敏感挂载验证未执行（当前无 Docker CLI）；权限 4 + Docker 的 `FixPipeline` 已实现“临时副本应用变更 → 容器内执行 `build.command` → 成功后回写/提交”，但尚未在真实 Docker 环境运行验证。
 - 系统设置页已实现引擎/状态存储/沙箱下拉与联动字段，但浏览器人工走查与全量回归仍需在合并前完成。
 
 ---
