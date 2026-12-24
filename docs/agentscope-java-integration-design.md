@@ -4,7 +4,7 @@
 >
 > 日期：2026-12-24（方案 C 第一版技术栈升级完成后的复评）
 >
-> 状态：前次评估基于升级前的 Spring Boot 2.7.18 + Java 11 基线曾倾向 sidecar；当前 Server 已完成 JDK 17 + Spring Boot 4.0.3 + Jackson 3 + MyBatis-Plus Boot4 升级并验证。**最终路线已确定：新建共享模块 `apm-server-agentscope`，在其中直接内嵌 `agentscope-harness:2.0.5` + `agentscope-core:2.0.5` + `agentscope-extensions-model-openai:2.0.5`，供 `apm-server-ai` 与 `apm-server-fix` 共同使用；不使用 `agentscope-spring-boot-starter`，不采用独立 sidecar 方案**；AgentScope 2.0.5 尚未引入；旧评估内容见文末附录。
+> 状态：前次评估基于升级前的 Spring Boot 2.7.18 + Java 11 基线曾倾向 sidecar；当前 Server 已完成 JDK 17 + Spring Boot 4.0.3 + Jackson 3 + MyBatis-Plus Boot4 升级并验证。**最终路线已确定：新建共享模块 `apm-server-harness`，在其中直接内嵌 `agentscope-harness:2.0.5` + `agentscope-core:2.0.5` + `agentscope-extensions-model-openai:2.0.5`，供 `apm-server-ai` 与 `apm-server-fix` 共同使用；不使用 `agentscope-spring-boot-starter`，不采用独立 sidecar 方案**；AgentScope 2.0.5 尚未引入；旧评估内容见文末附录。
 >
 > 标记约定：
 > - **已确认**：来自当前仓库代码、Maven Central POM/元数据或 AgentScope 官方文档/源码的直接事实。
@@ -50,7 +50,7 @@
    - 仓库仍无 `*Test.java` 自动化测试；引入 AgentScope 后需要手工回归 AI 分析/查询、Token 统计、UI 字段、降级开关和 gRPC/存储。
 6. **不使用 starter、共享 harness 模块（已决策）**
    - 明确不引入 `agentscope-spring-boot-starter:2.0.5`，避免其 Boot 4.0.1 基线及与现有 `AiConfig` 的自动配置/Bean 所有权冲突。
-   - 新建共享模块 `apm-server-agentscope`（`apm-server/apm-server-agentscope`，包 `com.apm.server.agentscope`，JDK 17），作为 AgentScope 依赖的唯一落点，统一内嵌 `agentscope-core:2.0.5` + `agentscope-harness:2.0.5` + `agentscope-extensions-model-openai:2.0.5`；由模块内 `AgentScopeAutoConfiguration` 手动装配模型/状态存储/沙箱/Harness 工厂与 `AgentScopeProperties`，`apm-server-ai` 与 `apm-server-fix` 显式依赖并复用，二者 POM 不直接声明 AgentScope 坐标。
+   - 新建共享模块 `apm-server-harness`（`apm-server/apm-server-harness`，包 `com.apm.server.agentscope`，JDK 17），作为 AgentScope 依赖的唯一落点，统一内嵌 `agentscope-core:2.0.5` + `agentscope-harness:2.0.5` + `agentscope-extensions-model-openai:2.0.5`；由模块内 `AgentScopeAutoConfiguration` 手动装配模型/状态存储/沙箱/Harness 工厂与 `AgentScopeProperties`，`apm-server-ai` 与 `apm-server-fix` 显式依赖并复用，二者 POM 不直接声明 AgentScope 坐标。
    - 模块依赖方向 `core -> ai/fix -> agentscope`，共享模块不反向依赖 `core`/`ai`/`fix`，避免循环依赖；`apm-server-core` 通过现有对 `apm-server-ai`/`apm-server-fix` 的依赖传递获得该模块，`apm-all-in-one` 无需改动。
 7. **状态存储与沙箱可选配置（中风险，Phase 0 核实）**
    - 状态存储默认 `memory`（每请求新建 `InMemoryAgentStateStore`，无落盘）；`json-file` 使用 `JsonFileAgentStateStore(rootDirectory)`，目录可配置（默认 `./data/agentscope/state`，本地单实例，需 `.gitignore`/清理与路径校验）；`redis` 计划使用 `RedisAgentStateStore`。已确认 `agentscope-extensions-redis:2.0.5` POM 存在且 Apache 2.0，但它以 compile 依赖同时引入 `jedis:7.4.1`、`redisson:4.2.0`、`lettuce-core:6.4.2.RELEASE` 三套客户端，fat jar 增量与版本仲裁风险较高；Phase 0 核对通过才在首版提供 `redis` 选项，否则下拉仅保留 `memory`/`json-file` 并注明原因（或推迟到 Phase 2）。
@@ -60,7 +60,7 @@
 
 | 路线 | 评估 | 结论 |
 | --- | --- | --- |
-| **新建共享模块 `apm-server-agentscope`，内嵌 `agentscope-core` + `agentscope-harness` + `agentscope-extensions-model-openai`，`apm-server-ai` 与 `apm-server-fix` 共用，不使用 starter，不采用 sidecar** | 运行时前提已满足；保留现有 `AiProperties`、密钥优先级、阶段开关；依赖风险集中在 Jackson 2 版本与 fat jar 体积；HarnessAgent 默认开启 workspace/memory/compaction/transcript/skills/subagents/内置工具，需在 Phase 1 显式关闭 | **采纳**。先做 Phase 0 共享模块依赖与 Harness 只读装配验证，再接入只读分析（AI 侧 Phase 1、修复侧 Phase 3，均通过共享模块）；Phase 0 不通过则停止推进，不使用 sidecar 兜底 |
+| **新建共享模块 `apm-server-harness`，内嵌 `agentscope-core` + `agentscope-harness` + `agentscope-extensions-model-openai`，`apm-server-ai` 与 `apm-server-fix` 共用，不使用 starter，不采用 sidecar** | 运行时前提已满足；保留现有 `AiProperties`、密钥优先级、阶段开关；依赖风险集中在 Jackson 2 版本与 fat jar 体积；HarnessAgent 默认开启 workspace/memory/compaction/transcript/skills/subagents/内置工具，需在 Phase 1 显式关闭 | **采纳**。先做 Phase 0 共享模块依赖与 Harness 只读装配验证，再接入只读分析（AI 侧 Phase 1、修复侧 Phase 3，均通过共享模块）；Phase 0 不通过则停止推进，不使用 sidecar 兜底 |
 
 **核心策略不变**：
 - `ai.autonomy.stage` 仍是唯一自动化总开关（`SystemConfigEnvironmentPostProcessor.java:54-115`）；新增引擎开关 `apm.ai.engine=legacy|agentscope`（默认 `legacy`）与其他 AI 配置一样，**同时支持系统设置页面修改和配置文件修改**：
@@ -77,7 +77,7 @@
 
 | 阶段 | 内容 | 估算 | 说明 |
 | --- | --- | --- | --- |
-| Phase 0 | 依赖验证 spike：新建共享模块 `apm-server-agentscope` 并接入 `ai`/`fix` 依赖、`dependency:tree`、Jackson 2.20.2/2.21.1 兼容、Agent 模块不受影响、fat jar 体积、模型 tool calling/usage/参数实测；状态存储/沙箱后端（`memory`/`json-file`，以及 `redis` 三套客户端依赖核对；`none`/`docker`）结论 | **1–2 人日** | 可在独立分支做，不改变默认行为（`apm.ai.engine=legacy`）；`redis`/`docker` 结论决定首版可选项 |
+| Phase 0 | 依赖验证 spike：新建共享模块 `apm-server-harness` 并接入 `ai`/`fix` 依赖、`dependency:tree`、Jackson 2.20.2/2.21.1 兼容、Agent 模块不受影响、fat jar 体积、模型 tool calling/usage/参数实测；状态存储/沙箱后端（`memory`/`json-file`，以及 `redis` 三套客户端依赖核对；`none`/`docker`）结论 | **1–2 人日** | 可在独立分支做，不改变默认行为（`apm.ai.engine=legacy`）；`redis`/`docker` 结论决定首版可选项 |
 | Phase 1 | 只读分析内嵌：`AiEngine` 抽象、`AgentScopeEngine`、共享模块 `HarnessAgent` 只读装配（关闭附加能力）、只读工具适配、Token 映射、缓存与失败降级；`apm.ai.engine` 与 `apm.ai.agentscope.state-store`/`sandbox` 等双入口配置（页面下拉 + 配置文件）；`ai` 与 `fix` 均完成对共享模块的依赖接入（`fix` 行为暂不变） | **2–4 人日** + 回归 **1–2 人日** | 建议先上线的最小范围；保留 Legacy 回退；默认 memory + none |
 | Phase 2 | 对话查询与会话状态（复用 Phase 1 的 `AgentStateStore` 配置支持跨轮会话恢复，评估/补齐 `redis` 选项） | 2–4 人日 | 注意用户/会话隔离，禁止 GLOBAL 共享 |
 | Phase 3 | 修复 Agent（提案生成，仍走 `FixPipeline`；可选 `docker` 沙箱/只读 workspace 增强） | 3–5 人日 | 受 `ai.autonomy.stage` 门禁约束，不开放 shell/Git 写 |
@@ -106,7 +106,7 @@
 | `start-server.cmd` | JDK 17 启动 `apm-all-in-one/target/apm-all-in-one-1.0.0-SNAPSHOT.jar` |
 | `start-demo-app.cmd` | Java 8 挂载 Agent 启动 demo-app |
 
-**边界（必须保持）**：`apm-protocol`、`apm-common`、`apm-agent`、`demo-app` 必须保持 Java 8 字节码/运行兼容；Server 模块为 Java 17。**新增共享模块 `apm-server/apm-server-agentscope`（artifactId `apm-server-agentscope`，包 `com.apm.server.agentscope`，JDK 17）作为 AgentScope/Harness 的唯一封装与依赖承载模块**；`apm-server-ai` 与 `apm-server-fix` 均显式依赖 `apm-server-agentscope` 并通过它使用 Harness（二者 POM 不直接声明 AgentScope 坐标），`apm-server-core` 通过现有对 `apm-server-ai`/`apm-server-fix` 的依赖传递获得该模块，`apm-all-in-one` 无需改动。模块依赖方向 `core -> ai/fix -> agentscope`，`apm-server-agentscope` 不反向依赖 `core`/`ai`/`fix`，避免循环依赖；AgentScope 依赖不得加入根 `<dependencies>`、`apm-common`、`apm-protocol` 或任何 Java 8 模块，避免污染 Agent 的 Java 8 classpath。
+**边界（必须保持）**：`apm-protocol`、`apm-common`、`apm-agent`、`demo-app` 必须保持 Java 8 字节码/运行兼容；Server 模块为 Java 17。**新增共享模块 `apm-server/apm-server-harness`（artifactId `apm-server-harness`，包 `com.apm.server.agentscope`，JDK 17）作为 AgentScope/Harness 的唯一封装与依赖承载模块**；`apm-server-ai` 与 `apm-server-fix` 均显式依赖 `apm-server-harness` 并通过它使用 Harness（二者 POM 不直接声明 AgentScope 坐标），`apm-server-core` 通过现有对 `apm-server-ai`/`apm-server-fix` 的依赖传递获得该模块，`apm-all-in-one` 无需改动。模块依赖方向 `core -> ai/fix -> agentscope`，`apm-server-harness` 不反向依赖 `core`/`ai`/`fix`，避免循环依赖；AgentScope 依赖不得加入根 `<dependencies>`、`apm-common`、`apm-protocol` 或任何 Java 8 模块，避免污染 Agent 的 Java 8 classpath。
 
 ### 1.2 AI 模块现状（集成 AgentScope 的落点）
 
@@ -126,7 +126,7 @@
   - 当前 `@AutoConfiguration`（`AiConfig.java:16-19`），在 `apm.ai.enabled=true` 时装配 `LlmClient`、`AiResultCache`、`AiTokenUsageService`、`AnalysisAgent`、`LogAnalyzer`、`ConversationQueryEngine`；通过 `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` 注册。
 - `apm-server/apm-server-fix/src/main/java/com/apm/server/fix/CodeAgentService.java`
   - 单次 LLM 生成修复补丁提案，调用 `LlmClient.chatWithUsage` 并记录 `fix` Token（`CodeAgentService.java:122-125`）。
-  - 修复侧与 `apm-server-ai` 共用新建的 `apm-server-agentscope`（Phase 0 建模块、`apm-server-fix/pom.xml` 显式依赖）：Phase 1 保持现有执行/提案路径不变，Phase 3 通过共享模块的模型工厂、`HarnessAgent` 装配与工具 SPI 接入只读代码检索/提案增强，仍只产出 `FixProposal` 交由 `FixPipeline` 执行。
+  - 修复侧与 `apm-server-ai` 共用新建的 `apm-server-harness`（Phase 0 建模块、`apm-server-fix/pom.xml` 显式依赖）：Phase 1 保持现有执行/提案路径不变，Phase 3 通过共享模块的模型工厂、`HarnessAgent` 装配与工具 SPI 接入只读代码检索/提案增强，仍只产出 `FixProposal` 交由 `FixPipeline` 执行。
 - `apm-server/apm-server-fix/src/main/java/com/apm/server/fix/FixController.java`
   - `@ConditionalOnProperty(prefix = "apm.fix", name = "enabled", havingValue = "true")`（`FixController.java:24`）；在 `auto-fix`/`autonomous` 阶段自动提交修复流水线（`FixController.java:133-146,287-290`）。
 - `apm-server/apm-server-fix/src/main/java/com/apm/server/fix/FixPipeline.java`
@@ -146,7 +146,7 @@
   - 启动加载：`SystemConfigEnvironmentPostProcessor`（`SystemConfigEnvironmentPostProcessor.java:51-95`）把 `system-config.json` 的 `ai.*` 映射为 `apm.ai.*` 注入 Environment；`SystemConfigService`（`SystemConfigService.java:46-98,183-221`）提供 `@Value` 默认值、缺失字段补齐（如 `ensureAiLlmFields`/`ensureAiAutonomy`，新字段需加同类迁移）与校验归一化（`normalizeLlmParams` 等，`400-459`）。
   - 优先级：系统属性/环境变量 > `system-config.json` > `application.yml`；页面保存的值写入 `system-config.json`，会覆盖 `application.yml` 同名项。非法值、缺失字段需归一化到安全默认值并记录告警。
 - `agentscope` 专属配置（`apm.ai.agentscope.*`，仅 `apm.ai.engine=agentscope` 时生效，**同样支持系统设置页与配置文件双入口**，重启生效）：
-  - 该配置绑定类 `AgentScopeProperties`（`@ConfigurationProperties(prefix = "apm.ai.agentscope")`）位于共享模块 `apm-server-agentscope`，由模块内 `AgentScopeAutoConfiguration` 注册并注入 `AgentScopeHarnessFactory`/`AgentScopeStateStoreFactory`/`AgentScopeSandboxFactory`/`AgentScopeModelFactory`；`SystemConfigService` 与 `SystemConfigEnvironmentPostProcessor` 仍在 `apm-server-core` 负责页面与配置文件的读取、补齐、归一化与写入。
+  - 该配置绑定类 `AgentScopeProperties`（`@ConfigurationProperties(prefix = "apm.ai.agentscope")`）位于共享模块 `apm-server-harness`，由模块内 `AgentScopeAutoConfiguration` 注册并注入 `AgentScopeHarnessFactory`/`AgentScopeStateStoreFactory`/`AgentScopeSandboxFactory`/`AgentScopeModelFactory`；`SystemConfigService` 与 `SystemConfigEnvironmentPostProcessor` 仍在 `apm-server-core` 负责页面与配置文件的读取、补齐、归一化与写入。
   - `apm.ai.agentscope.state-store`：`memory`（默认，每请求新建 `InMemoryAgentStateStore`，无落盘）/ `json-file`（`JsonFileAgentStateStore`，写 `state-store-path`）/ `redis`（`RedisAgentStateStore`，需 `agentscope-extensions-redis:2.0.5`，Phase 0 依赖/体积/冲突核对通过后才在首版提供）。
   - `apm.ai.agentscope.state-store-path`：`json-file` 根目录，默认 `./data/agentscope/state`；规范化绝对路径、禁止仓库源码目录/系统敏感目录，默认目录加入 `.gitignore`。
   - `apm.ai.agentscope.redis-host`（默认 `127.0.0.1`）、`redis-port`（默认 `6379`）、`redis-database`（默认 `0`）、`redis-password`（密钥，仅来自 `SecretStore` key `ai.agentscope.redisPassword` 或环境变量 `APM_AGENTSCOPE_REDIS_PASSWORD`，不写 `system-config.json` 明文，GET 返回脱敏值）；要求 key 前缀 `apm:agentscope:`、按 `(userId, sessionId)` 隔离（扩展原生是否支持前缀待 Phase 0 核实，否则外层约束）。
@@ -182,7 +182,7 @@
   - `io.agentscope:agentscope-spring-boot-starter:2.0.5`
   - `io.agentscope:agentscope-extensions-model-openai:2.0.5`
   - 扩展：`agentscope-extensions-redis`、`agentscope-extensions-mysql`、`agentscope-extensions-sandbox`、`agentscope-durable*` 等
-  - 本项目**只由共享模块 `apm-server-agentscope` 引入 `agentscope-core` + `agentscope-harness` + `agentscope-extensions-model-openai`**（`redis` 核对通过后另加 `agentscope-extensions-redis`），不引入 starter 或其他扩展。
+  - 本项目**只由共享模块 `apm-server-harness` 引入 `agentscope-core` + `agentscope-harness` + `agentscope-extensions-model-openai`**（`redis` 核对通过后另加 `agentscope-extensions-redis`），不引入 starter 或其他扩展。
 
 ### 2.2 核心依赖与当前 APM 的关系
 
@@ -258,7 +258,7 @@
 | 组件 | 当前 APM | AgentScope 2.0.5 需求 | 状态/风险 | 建议动作 |
 | --- | --- | --- | --- | --- |
 | JDK | Server 17；Agent/common/protocol 8 | 17+ | **兼容**（仅 Server 侧共享模块引入） | 禁止依赖流入 Java 8 模块；用 `dependency:tree` 检查 Agent 不受影响 |
-| Spring Boot | 4.0.3 | core 不强制 Boot（starter 基于 4.0.1，本项目不使用 starter） | **兼容** | 在共享模块 `apm-server-agentscope` 内嵌 `agentscope-core` + `agentscope-harness` + `agentscope-extensions-model-openai`，`AgentScopeAutoConfiguration` 手动装配 Bean，`AiConfig`/`FixConfig` 复用；不引入 `agentscope-spring-boot-starter` |
+| Spring Boot | 4.0.3 | core 不强制 Boot（starter 基于 4.0.1，本项目不使用 starter） | **兼容** | 在共享模块 `apm-server-harness` 内嵌 `agentscope-core` + `agentscope-harness` + `agentscope-extensions-model-openai`，`AgentScopeAutoConfiguration` 手动装配 Bean，`AiConfig`/`FixConfig` 复用；不引入 `agentscope-spring-boot-starter` |
 | Spring Framework | 7.0.5（Boot BOM） | 未锁定（Boot 4.0.1 基线） | 低风险 | 由 Boot 4.0.3 BOM 统一管理 |
 | Jackson 3 | 3.0.4（Boot BOM），Server 业务代码使用 | AgentScope 不使用 | 兼容 | 新业务/接口继续 Jackson 3，不把 Jackson 2 类型暴露到 Controller DTO |
 | Jackson 2 | Boot BOM 2.20.2 / 2.20（OpenSearch 使用） | 2.21.1 / 2.21 | **需验证** | 先用 Boot BOM 2.20.2 做编译/调用冒烟；若 API 不兼容，在 `apm-server/pom.xml` 显式覆盖 Jackson 2 到 2.21.1，并回归 OpenSearch 读写/查询 |
@@ -274,10 +274,10 @@
 
 ### 3.3 Protobuf/gRPC 冲突评估（已核实，低风险）
 
-- `agentscope-core:2.0.5` POM 中 `protobuf-java:4.29.3` 为 `optional=true`，Maven 默认不会传递给 `apm-server-agentscope` 及其下游 `apm-server-ai`/`apm-server-fix`；`agentscope-harness:2.0.5` POM 也不依赖 Protobuf。临时 POM（Boot 4.0.3 BOM + core + harness + openai 扩展）`dependency:tree` 未出现 `protobuf-java`，也未改变 gRPC 1.58.0 / protobuf 3.24.4 版本。
+- `agentscope-core:2.0.5` POM 中 `protobuf-java:4.29.3` 为 `optional=true`，Maven 默认不会传递给 `apm-server-harness` 及其下游 `apm-server-ai`/`apm-server-fix`；`agentscope-harness:2.0.5` POM 也不依赖 Protobuf。临时 POM（Boot 4.0.3 BOM + core + harness + openai 扩展）`dependency:tree` 未出现 `protobuf-java`，也未改变 gRPC 1.58.0 / protobuf 3.24.4 版本。
 - 因此**不需要**在 Phase 0 预留 gRPC/protoc 升级，也无需用 exclusion 处理 Protobuf。
-- 仅当后续启用依赖 Protobuf 的可选能力（例如某些 A2A 扩展、`agentscope-harness` 的可选组件）时，才需要重新检查依赖树；届时优先在 `apm-server-agentscope` 做排除/隔离，避免升级共享 `apm-protocol` 栈影响 Agent 的 Java 8 兼容。
-- 若出现无法隔离的依赖冲突，则在 `apm-server-agentscope` 内排除/隔离或停止推进，不采用独立 sidecar 方案；当前无证据表明需要依赖隔离。
+- 仅当后续启用依赖 Protobuf 的可选能力（例如某些 A2A 扩展、`agentscope-harness` 的可选组件）时，才需要重新检查依赖树；届时优先在 `apm-server-harness` 做排除/隔离，避免升级共享 `apm-protocol` 栈影响 Agent 的 Java 8 兼容。
+- 若出现无法隔离的依赖冲突，则在 `apm-server-harness` 内排除/隔离或停止推进，不采用独立 sidecar 方案；当前无证据表明需要依赖隔离。
 
 ### 3.4 Jackson 2/3 共存的约束
 
@@ -304,7 +304,7 @@
 │        ├─ apm-server-ai（只读分析/对话查询）──┐                         │
 │        └─ apm-server-fix（CodeAgentService/FixConfig）─┤ 显式依赖并共用  │
 │                                               ▼                        │
-│  ┌──── apm-server-agentscope（共享 Harness 模块，JDK 17）──────────┐  │
+│  ┌──── apm-server-harness（共享 Harness 模块，JDK 17）──────────┐  │
 │  │  AgentScope 依赖唯一落点：                                      │  │
 │  │  agentscope-core + agentscope-harness + extensions-model-openai │  │
 │  │  ├─ AgentScopeProperties / AgentScopeAutoConfiguration          │  │
@@ -321,18 +321,18 @@
 ```
 
 说明：
-- 当前 `apm-server-core` 通过依赖 `apm-server-ai` 与 `apm-server-fix` 把它们打入同一应用（`apm-server-core/pom.xml:75-82`）。本次**新增的是可共享的库模块 `apm-server-agentscope`**，不是新的运行进程/部署单元：`apm-server-ai` 与 `apm-server-fix` 均显式依赖它，`apm-server-core` 通过现有依赖传递获得，随 `apm-all-in-one` 打入同一进程（`apm-all-in-one` 无需改动）。
-- AgentScope 依赖只放在 `apm-server-agentscope/pom.xml`；`apm-server-ai`/`apm-server-fix` 的 POM 不直接声明 AgentScope 坐标；模块依赖方向 `core -> ai/fix -> agentscope`，`apm-server-agentscope` 不反向依赖 `core`/`ai`/`fix`，避免循环依赖。`apm-server-ai` 在 Phase 1 使用共享模块接入只读分析；`apm-server-fix` 在 Phase 1 完成依赖接入但保留现有路径，Phase 3 再通过同一共享模块接入只读代码检索/提案增强，执行仍由 `FixPipeline` 负责。
+- 当前 `apm-server-core` 通过依赖 `apm-server-ai` 与 `apm-server-fix` 把它们打入同一应用（`apm-server-core/pom.xml:75-82`）。本次**新增的是可共享的库模块 `apm-server-harness`**，不是新的运行进程/部署单元：`apm-server-ai` 与 `apm-server-fix` 均显式依赖它，`apm-server-core` 通过现有依赖传递获得，随 `apm-all-in-one` 打入同一进程（`apm-all-in-one` 无需改动）。
+- AgentScope 依赖只放在 `apm-server-harness/pom.xml`；`apm-server-ai`/`apm-server-fix` 的 POM 不直接声明 AgentScope 坐标；模块依赖方向 `core -> ai/fix -> agentscope`，`apm-server-harness` 不反向依赖 `core`/`ai`/`fix`，避免循环依赖。`apm-server-ai` 在 Phase 1 使用共享模块接入只读分析；`apm-server-fix` 在 Phase 1 完成依赖接入但保留现有路径，Phase 3 再通过同一共享模块接入只读代码检索/提案增强，执行仍由 `FixPipeline` 负责。
 - 如 Phase 0 发现依赖体积/许可/Jackson 2 兼容性确实不可控，则停止推进、不合并实验依赖（不采用独立 sidecar 方案），继续使用 Legacy。
 
 ### 4.2 关键集成设计
 
-**共享模块划分（`apm-server-agentscope`，Phase 0 新建）**
+**共享模块划分（`apm-server-harness`，Phase 0 新建）**
 
-- 新建 `apm-server/apm-server-agentscope`（artifactId `apm-server-agentscope`，包 `com.apm.server.agentscope`，JDK 17），并注册到 `apm-server/pom.xml` 的 `<modules>`（放在 `apm-server-ai` 之前）。
+- 新建 `apm-server/apm-server-harness`（artifactId `apm-server-harness`，包 `com.apm.server.agentscope`，JDK 17），并注册到 `apm-server/pom.xml` 的 `<modules>`（放在 `apm-server-ai` 之前）。
 - 该模块 POM 是 AgentScope 依赖的唯一落点：`agentscope-core:2.0.5` + `agentscope-harness:2.0.5` + `agentscope-extensions-model-openai:2.0.5`（`redis` 核对通过后才引入 `agentscope-extensions-redis:2.0.5`）；不引入 starter 或 `agentscope-extensions-sandbox`。
 - 模块职责：`AgentScopeProperties` 配置绑定、`AgentScopeAutoConfiguration`（`@AutoConfiguration` + `AutoConfiguration.imports`；`@ConditionalOnProperty(prefix="apm.ai", name="enabled", havingValue="true")`；`apm.ai.engine` 非法值回退 `legacy` 并 warn）、模型/`GenerateOptions` 工厂、状态存储/沙箱工厂、`HarnessAgent` 只读装配模板、只读工具 SPI 与通用事件/Token 采集工具；`ai`/`fix` 通过注入复用，不产生重复 Bean，`legacy` 时不初始化模型/状态存储/沙箱/Harness。
-- `apm-server-ai/pom.xml` 与 `apm-server-fix/pom.xml` 均显式依赖 `com.apm:apm-server-agentscope`：`apm-server-ai` 的 `AgentScopeAnalysisEngine` 使用共享模块实现 Phase 1 只读分析、Phase 2 对话查询；`apm-server-fix` 的 `FixConfig`/`CodeAgentService` 使用同一工厂与工具 SPI，Phase 1 行为不变、Phase 3 接入只读代码检索/提案增强。
+- `apm-server-ai/pom.xml` 与 `apm-server-fix/pom.xml` 均显式依赖 `com.apm:apm-server-harness`：`apm-server-ai` 的 `AgentScopeAnalysisEngine` 使用共享模块实现 Phase 1 只读分析、Phase 2 对话查询；`apm-server-fix` 的 `FixConfig`/`CodeAgentService` 使用同一工厂与工具 SPI，Phase 1 行为不变、Phase 3 接入只读代码检索/提案增强。
 - 共享模块不依赖 `apm-server-core`/`apm-server-ai`/`apm-server-fix`，避免循环依赖；不引入 `agentscope-spring-boot-starter`。
 
 1. **引擎抽象与灰度**
@@ -385,7 +385,7 @@
    - Phase 2 可按需开启 Harness 的 workspace/plan mode/skills/transcript 等能力，但每项需单独评审：只读边界、敏感数据脱敏、额外 LLM 调用 Token 统计、磁盘/状态清理策略；`redis` 若 Phase 0 未开放则在 Phase 2 重新评估依赖/体积后决定。
 
 7. **修复流程（Phase 3）**
-   - `apm-server-fix` 显式依赖 `apm-server-agentscope`，`FixConfig`/`CodeAgentService` 注入共享模块的模型工厂、`HarnessAgent` 装配与工具 SPI；Phase 1 修复现有路径保持不变，Phase 3 以 AgentScope 作为代码检索/提案生成增强（产物仍为 `FixProposal`），由 `FixController` + `FixPipeline` 执行路径校验、补丁应用、编译门禁与推送。
+   - `apm-server-fix` 显式依赖 `apm-server-harness`，`FixConfig`/`CodeAgentService` 注入共享模块的模型工厂、`HarnessAgent` 装配与工具 SPI；Phase 1 修复现有路径保持不变，Phase 3 以 AgentScope 作为代码检索/提案生成增强（产物仍为 `FixProposal`），由 `FixController` + `FixPipeline` 执行路径校验、补丁应用、编译门禁与推送。
    - 不在 AgentScope 中授予 Git 写权限、shell；沙箱 `none|docker` 已在 Phase 1 作为可选文件系统隔离后端，Phase 3 可结合只读 workspace 白名单使用，但任何写工具/命令执行能力仍不开放；遵守 `ai.autonomy.stage` 与 `fix.enabled` 条件。
    - 修复侧新增工具必须通过共享模块的只读工具 SPI 并在 `apm-server-fix` 内做路径/仓库范围校验，不改变 `FixPipeline` 的既有执行边界。
 
@@ -393,7 +393,7 @@
 
 | 阶段 | 范围 | 主要工作 | 验收 |
 | --- | --- | --- | --- |
-| Phase 0（1–2 人日） | 技术验证 / 依赖 spike | 新建共享模块 `apm-server-agentscope` 并接入 `apm-server-ai`/`apm-server-fix` 依赖，在共享模块加 `agentscope-core` + `agentscope-harness` + `agentscope-extensions-model-openai`，核对 `dependency:tree`（无循环依赖、`ai`/`fix` POM 无直接 AgentScope 坐标）、Agent 模块依赖树不变、fat jar 体积与启动时间；验证 Boot BOM 下 Jackson 2.20.2 是否兼容（必要时覆盖 2.21.1 并回归 OpenSearch）；验证 `HarnessAgent` 只读关闭项无落盘/无额外工具/无额外 LLM 调用，当前模型端点的原生 tool calling、流式、`usage` 字段与 `topP/topK/seed/extraBody/stop` 参数；验证状态存储后端（`memory`/`json-file`；`redis` 需额外核对 `agentscope-extensions-redis:2.0.5` 的 jedis/redisson/lettuce 三套客户端依赖、体积与冲突，决定是否首版开放）与沙箱后端（`none`/`docker` 及 Docker 不可用回退） | 明确依赖与版本结论；共享模块装配与 Bean 无重复；Harness 只读装配与状态存储/沙箱结论；模型参数兼容性结论；jar 体积/许可证评估；默认行为保持 `apm.ai.engine=legacy` |
+| Phase 0（1–2 人日） | 技术验证 / 依赖 spike | 新建共享模块 `apm-server-harness` 并接入 `apm-server-ai`/`apm-server-fix` 依赖，在共享模块加 `agentscope-core` + `agentscope-harness` + `agentscope-extensions-model-openai`，核对 `dependency:tree`（无循环依赖、`ai`/`fix` POM 无直接 AgentScope 坐标）、Agent 模块依赖树不变、fat jar 体积与启动时间；验证 Boot BOM 下 Jackson 2.20.2 是否兼容（必要时覆盖 2.21.1 并回归 OpenSearch）；验证 `HarnessAgent` 只读关闭项无落盘/无额外工具/无额外 LLM 调用，当前模型端点的原生 tool calling、流式、`usage` 字段与 `topP/topK/seed/extraBody/stop` 参数；验证状态存储后端（`memory`/`json-file`；`redis` 需额外核对 `agentscope-extensions-redis:2.0.5` 的 jedis/redisson/lettuce 三套客户端依赖、体积与冲突，决定是否首版开放）与沙箱后端（`none`/`docker` 及 Docker 不可用回退） | 明确依赖与版本结论；共享模块装配与 Bean 无重复；Harness 只读装配与状态存储/沙箱结论；模型参数兼容性结论；jar 体积/许可证评估；默认行为保持 `apm.ai.engine=legacy` |
 | Phase 1（2–4 人日 + 回归 1–2） | 只读分析 | 在共享模块实现 `AgentScopeProperties`/`AgentScopeAutoConfiguration`/模型/状态存储/沙箱/Harness 工厂与工具 SPI；`ai` 侧实现 `AiEngine` 抽象、`AgentScopeEngine`、`HarnessAgent` 只读装配（显式关闭 Harness 附加能力，按配置选择状态存储与沙箱后端）、只读工具适配（复用 `ReadOnlyTools` 边界）、`ChatUsage`→`TokenUsage` 映射、缓存/Token 记录、失败回退；`ai` 与 `fix` 均显式依赖共享模块（`fix` 行为不变）；`apm.ai.engine` 与 `apm.ai.agentscope.state-store/state-store-path/redis-*/sandbox/sandbox-image` 双入口配置（页面联动下拉 + 配置文件） | `/api/ai/analyze` 结构不变；Token 与 Legacy 统计口径一致或差异有说明；缓存命中 0 Token + `cacheHit=true`；超时/异常自动回退 Legacy；默认 memory+none 无 `.agentscope` 落盘/无 Docker 调用/无未计入 LLM 调用；`json-file` 仅写配置目录；`redis` 不可用回退 memory；`docker` 不可用回退 Legacy 且不开放 shell/写工具；`ai.autonomy.stage` 行为不变；系统设置页与 `application.yml`/`system-config.json` 均能配置引擎/状态存储/沙箱并重启生效，非法值归一化；`fix` 模块编译与现有链路不受影响 |
 | Phase 2 | 对话查询 + 会话 | 接入查询工具并复用可配置 `AgentStateStore` 做跨轮会话恢复；补齐 `(userId, sessionId)` 隔离、清理与 `redis` 评估；按需启用 workspace/plan mode/skills 等 Harness 能力并纳入 Token/审计；超时、步数、结果上限 | 多轮会话恢复、用户/会话隔离、缓存与 Token 不回归 |
 | Phase 3 | 修复 Agent | `apm-server-fix` 复用共享模块的 Harness 工厂/工具 SPI，实现提案生成/只读代码检索增强（可用 plan mode/只读 workspace，可结合 `docker` 沙箱隔离），仍由 `FixPipeline` 执行 | 提案 schema 兼容、路径/编译门禁通过、阶段门禁生效、失败可回退 `CodeAgentService` |
@@ -403,7 +403,7 @@
 
 - 配置级回滚：通过系统设置页或配置文件将 `apm.ai.engine` 切回 `legacy` 并重启，即可回到现有 `LlmClient`/`AnalysisAgent`；无需回滚依赖版本（但需保留启动兼容）。
 - 后端级回滚：状态存储或沙箱异常时，将 `apm.ai.agentscope.state-store` 改回 `memory`（默认）、`apm.ai.agentscope.sandbox` 改回 `none`（默认）并重启；`json-file` 数据目录与 `apm:agentscope:` Redis key 可按清理策略清除；这些配置不改变已有 Legacy 路径。
-- 代码回滚：AgentScope 依赖只位于共享模块 `apm-server-agentscope/pom.xml`；回退共享模块、`apm-server-ai`/`apm-server-fix` 的对接代码以及 `apm-server/pom.xml` 的模块注册即可恢复（或保留模块但移除依赖），不影响 Agent/common/protocol。
+- 代码回滚：AgentScope 依赖只位于共享模块 `apm-server-harness/pom.xml`；回退共享模块、`apm-server-ai`/`apm-server-fix` 的对接代码以及 `apm-server/pom.xml` 的模块注册即可恢复（或保留模块但移除依赖），不影响 Agent/common/protocol。
 - 运行时降级：AgentScope 调用异常/超时自动回退 Legacy；`redis` 状态存储不可用回退 `memory`；`docker` 沙箱不可用回退 Legacy；均记录不含密钥的告警，不改变现有 `/api/ai/*` 响应结构。
 - 发布隔离：AgentScope 引入作为独立里程碑，不与存储/配置修复混合；如 Phase 0 发现无法解决 Jackson 2 兼容、体积或许可问题，则停止内嵌、不合并实验依赖，不采用独立 sidecar 方案。
 
@@ -424,14 +424,14 @@
 
 ### 待验证（引入 AgentScope 前/中）
 
-- [ ] 新建共享模块 `apm-server-agentscope` 并注册到 `apm-server/pom.xml`；`apm-server-ai`/`apm-server-fix` 均显式依赖且自身 POM 不直接声明 AgentScope 坐标；共享模块不反向依赖 core/ai/fix、无循环依赖；`apm-server-core` 经现有依赖传递获得，`apm-all-in-one` 无需改动。
-- [ ] AgentScope 依赖仅位于 `apm-server-agentscope` 时，Agent/`apm-common`/`apm-protocol`/demo-app 依赖树不受影响（仍 Java 8）。
-- [ ] `mvn dependency:tree` 检查：`agentscope-core:2.0.5` + `agentscope-harness:2.0.5` + `agentscope-extensions-model-openai:2.0.5` 加入 `apm-server-agentscope` 后默认依赖树无 `protobuf-java`（POM 中为 optional），Agent 依赖树不变；`apm-server-ai`/`apm-server-fix` 通过传递获得相同版本；harness 仅新增自身 jar 或差异有说明。
+- [ ] 新建共享模块 `apm-server-harness` 并注册到 `apm-server/pom.xml`；`apm-server-ai`/`apm-server-fix` 均显式依赖且自身 POM 不直接声明 AgentScope 坐标；共享模块不反向依赖 core/ai/fix、无循环依赖；`apm-server-core` 经现有依赖传递获得，`apm-all-in-one` 无需改动。
+- [ ] AgentScope 依赖仅位于 `apm-server-harness` 时，Agent/`apm-common`/`apm-protocol`/demo-app 依赖树不受影响（仍 Java 8）。
+- [ ] `mvn dependency:tree` 检查：`agentscope-core:2.0.5` + `agentscope-harness:2.0.5` + `agentscope-extensions-model-openai:2.0.5` 加入 `apm-server-harness` 后默认依赖树无 `protobuf-java`（POM 中为 optional），Agent 依赖树不变；`apm-server-ai`/`apm-server-fix` 通过传递获得相同版本；harness 仅新增自身 jar 或差异有说明。
 - [ ] 确认 Boot BOM 下 Jackson 2.20.2 可用于 AgentScope 2.0.5 运行期；若需覆盖到 2.21.1，回归 OpenSearch 默认存储读写/查询与 AgentScope，Server 业务 Jackson 3 接口不变。
 - [ ] `HarnessAgent.streamEvents(...)` 可采集 `ModelCallEndEvent` 的 usage 与 `AgentResultEvent` 的最终结果；多轮调用 `TokenUsage.calls/totalTokens` 累加正确。
 - [ ] `HarnessAgent` 只读关闭项生效：仅 6 个只读工具、无 filesystem/shell/web/memory/skill/subagent 工具、无 workspace/`~/.agentscope` 落盘、无额外 LLM 调用；`close()` 正常释放。
 - [ ] SnakeYAML 2.6 / Reactor 3.8.3 / OpenSearch 2.10 / MyBatis-Plus 3.5.15 共同启动无 `NoSuchMethodError`/Bean 冲突。
-- [ ] 在共享模块 `apm-server-agentscope` 内嵌 `agentscope-core` + `agentscope-harness` + `agentscope-extensions-model-openai`，由 `AgentScopeAutoConfiguration` 手动装配 Bean、`ai`/`fix` 注入复用，方案启动冒烟通过；确认不引入 `agentscope-spring-boot-starter`、`AgentScopeAutoConfiguration` 与 `AiConfig`/`FixConfig` 无重复 Bean；修复侧可复用同一模型/Harness 工厂（Phase 3 实调）。
+- [ ] 在共享模块 `apm-server-harness` 内嵌 `agentscope-core` + `agentscope-harness` + `agentscope-extensions-model-openai`，由 `AgentScopeAutoConfiguration` 手动装配 Bean、`ai`/`fix` 注入复用，方案启动冒烟通过；确认不引入 `agentscope-spring-boot-starter`、`AgentScopeAutoConfiguration` 与 `AiConfig`/`FixConfig` 无重复 Bean；修复侧可复用同一模型/Harness 工厂（Phase 3 实调）。
 - [ ] 当前配置的 OpenAI 兼容端点/模型上的原生 tool calling、流式、`ChatUsage` 字段与 `topK/seed/extraBody/stop` 支持实测。
 - [ ] Harness 记忆/压缩额外 LLM 调用是否禁用或计入 Token。
 - [ ] `apm-all-in-one` fat jar 体积、启动时间、依赖许可证审计；确认可排除的未使用传递依赖。
@@ -459,7 +459,7 @@
 
 ## 七、附录：核对来源
 
-- 当前仓库：`pom.xml`、`apm-server/pom.xml`、`apm-all-in-one/pom.xml`、`apm-agent/pom.xml`、各模块 `pom.xml`、`apm-server-core` 配置类、`apm-server-ai`、`apm-server-fix`、`apm-server-storage`、`application.yml`、`start-server.cmd`、`start-demo-app.cmd`；共享模块 `apm-server-agentscope` 为 Phase 0 计划新增，当前尚未创建。
+- 当前仓库：`pom.xml`、`apm-server/pom.xml`、`apm-all-in-one/pom.xml`、`apm-agent/pom.xml`、各模块 `pom.xml`、`apm-server-core` 配置类、`apm-server-ai`、`apm-server-fix`、`apm-server-storage`、`application.yml`、`start-server.cmd`、`start-demo-app.cmd`；共享模块 `apm-server-harness` 为 Phase 0 计划新增，当前尚未创建。
 - 当前构建/运行验证记录（见本文件第五章“已完成（当前改造已验证）”及仓库 `README.md`、`AGENTS.md`）。
 - 2026-12-24 依赖初核：Maven Central `agentscope-core:2.0.5` POM（`protobuf-java`/`jedis`/`aliyun-sdk-oss`/`kubernetes-client` 为 optional）、`agentscope-harness:2.0.5` POM/源码/jar（`HarnessAgent` Builder、默认开启项与关闭开关、`disableSessionPersistence` no-op、默认 `JsonFileAgentStateStore`、包装 `ReActAgent.streamEvents`、`JsonFileAgentStateStore`/`InMemoryAgentStateStore`、`DockerFilesystemSpec`/`DockerSandboxClient`）、`agentscope-extensions-model-openai:2.0.5` POM、`agentscope-extensions-redis:2.0.5` POM（Apache 2.0；compile 依赖 jedis 7.4.1/redisson 4.2.0/lettuce-core 6.4.2）、`agentscope-extensions-sandbox:2.0.5` POM（K8s/AgentRun/Daytona/E2B 聚合）、临时 POM（Boot 4.0.3 BOM + core + harness + openai 扩展 + `spring-boot-starter-web`）的 `dependency:tree`；AgentScope 2.0.5 源码/jar 的 `OpenAIChatModel`/`GenerateOptions`/`ChatUsage`/`ReActAgent`/`AgentTool` 方法签名。
 - Maven Central POM（AgentScope 2.0.5 相关事实沿用升级前核对）：
