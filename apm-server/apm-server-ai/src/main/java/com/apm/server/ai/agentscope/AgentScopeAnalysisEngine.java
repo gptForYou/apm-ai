@@ -142,9 +142,17 @@ public class AgentScopeAnalysisEngine {
         GenerateOptions generateOptions = modelFactory.createGenerateOptions(modelOptions);
         ExecutionConfig executionConfig = modelFactory.createExecutionConfig(props.getLlm().getTimeoutMs());
         AgentStateStore stateStore = stateStoreFactory.create(asp);
-        SandboxFilesystemSpec sandboxSpec = sandboxFactory.create(asp);
-        if (sandboxSpec != null && !sandboxFactory.isDockerAvailable()) {
-            throw new AgentScopeException("docker sandbox is not available; fallback to legacy");
+        SandboxFilesystemSpec sandboxSpec = null;
+        String sandboxMode = sandboxFactory.normalizeSandbox(asp.getSandbox());
+        if ("docker".equals(sandboxMode)) {
+            if (!"autonomous".equalsIgnoreCase(props.getAutonomy().getStage())) {
+                log.warn("[AgentScope] sandbox=docker is only allowed at autonomy stage autonomous; ignoring");
+            } else {
+                sandboxSpec = sandboxFactory.create(asp);
+                if (sandboxSpec != null && !sandboxFactory.isDockerAvailable()) {
+                    throw new AgentScopeException("docker sandbox is not available; fallback to legacy");
+                }
+            }
         }
 
         HarnessAgent agent = harnessFactory.create(new HarnessAgentSpec()

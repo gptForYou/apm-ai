@@ -227,7 +227,8 @@ public class SystemConfigService {
         aiAgentscope.put("redisPort", normalizeRedisPort(aiAgentscopeRedisPort));
         aiAgentscope.put("redisDatabase", Math.max(0, aiAgentscopeRedisDatabase));
         aiAgentscope.put("redisPassword", "");
-        aiAgentscope.put("sandbox", normalizeAgentscopeSandbox(aiAgentscopeSandbox));
+        aiAgentscope.put("sandbox", isAutonomousStage(aiAutonomyStage)
+                ? normalizeAgentscopeSandbox(aiAgentscopeSandbox) : "none");
         aiAgentscope.put("sandboxImage", normalizeSandboxImage(aiAgentscopeSandboxImage));
         ai.put("agentscope", aiAgentscope);
         Map<String, Object> aiCache = new LinkedHashMap<>();
@@ -389,7 +390,8 @@ public class SystemConfigService {
             asc.put("redisPort", normalizeRedisPort(aiAgentscopeRedisPort));
             asc.put("redisDatabase", Math.max(0, aiAgentscopeRedisDatabase));
             asc.put("redisPassword", "");
-            asc.put("sandbox", normalizeAgentscopeSandbox(aiAgentscopeSandbox));
+            asc.put("sandbox", isAutonomousStage(aiAutonomyStage)
+                    ? normalizeAgentscopeSandbox(aiAgentscopeSandbox) : "none");
             asc.put("sandboxImage", normalizeSandboxImage(aiAgentscopeSandboxImage));
             ai.put("agentscope", asc);
             logger.info("[SystemConfig] Added missing section 'ai.agentscope'");
@@ -403,7 +405,8 @@ public class SystemConfigService {
         added |= putIfAbsent(asc, "redisPort", normalizeRedisPort(aiAgentscopeRedisPort));
         added |= putIfAbsent(asc, "redisDatabase", Math.max(0, aiAgentscopeRedisDatabase));
         added |= putIfAbsent(asc, "redisPassword", "");
-        added |= putIfAbsent(asc, "sandbox", normalizeAgentscopeSandbox(aiAgentscopeSandbox));
+        added |= putIfAbsent(asc, "sandbox", isAutonomousStage(aiAutonomyStage)
+                ? normalizeAgentscopeSandbox(aiAgentscopeSandbox) : "none");
         added |= putIfAbsent(asc, "sandboxImage", normalizeSandboxImage(aiAgentscopeSandboxImage));
         if (added) {
             logger.info("[SystemConfig] Added missing ai.agentscope fields");
@@ -492,6 +495,20 @@ public class SystemConfigService {
             default:
                 return "readonly";
         }
+    }
+
+    private boolean isAutonomousStage(String stage) {
+        return "autonomous".equals(normalizeStage(stage));
+    }
+
+    @SuppressWarnings("unchecked")
+    private boolean isAutonomous(Map<String, Object> aiSection) {
+        Object autonomyObj = aiSection.get("autonomy");
+        if (!(autonomyObj instanceof Map)) {
+            return false;
+        }
+        Object stage = ((Map<String, Object>) autonomyObj).get("stage");
+        return isAutonomousStage(stage == null ? null : String.valueOf(stage));
     }
 
     /**
@@ -588,7 +605,8 @@ public class SystemConfigService {
             asc.put("redisPort", normalizeRedisPort(aiAgentscopeRedisPort));
             asc.put("redisDatabase", Math.max(0, aiAgentscopeRedisDatabase));
             asc.put("redisPassword", "");
-            asc.put("sandbox", normalizeAgentscopeSandbox(aiAgentscopeSandbox));
+            asc.put("sandbox", isAutonomous(aiSection)
+                    ? normalizeAgentscopeSandbox(aiAgentscopeSandbox) : "none");
             asc.put("sandboxImage", normalizeSandboxImage(aiAgentscopeSandboxImage));
             aiSection.put("agentscope", asc);
             return true;
@@ -625,6 +643,11 @@ public class SystemConfigService {
         }
         String sandbox = normalizeAgentscopeSandbox(asc.get("sandbox") == null
                 ? null : String.valueOf(asc.get("sandbox")));
+        if (!isAutonomous(aiSection) && !"none".equals(sandbox)) {
+            logger.warn("[SystemConfig] ai.agentscope.sandbox is only allowed at autonomy stage "
+                    + "autonomous; forcing none");
+            sandbox = "none";
+        }
         if (!sandbox.equals(asc.get("sandbox"))) {
             asc.put("sandbox", sandbox);
             changed = true;

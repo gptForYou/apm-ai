@@ -213,10 +213,10 @@ apm.report_interval_ms=1000
 | `apm.ai.engine` | `legacy` | `legacy` / `agentscope`；非法值回退 `legacy` |
 | `apm.ai.agentscope.state-store` | `memory` | `memory`（无落盘）/ `json-file`（写 `state-store-path`）/ `redis`（复用服务端共享 `spring.data.redis`，不可用时回退 `memory`） |
 | `apm.ai.agentscope.state-store-path` | `./data/agentscope/state` | 仅 `json-file` 使用；不得指向源码/系统敏感目录，默认目录已加入 `.gitignore` |
-| `apm.ai.agentscope.sandbox` | `none` | `none` / `docker`；沙箱仅作为 filesystem/workspace 隔离后端，不开放 shell/文件写/Git 写 |
+| `apm.ai.agentscope.sandbox` | `none` | `none` / `docker`；**仅权限 4（`autonomous`）可用**，其他阶段强制 `none`；沙箱仅作为 filesystem/workspace 隔离后端，不开放 shell/文件写/Git 写 |
 | `apm.ai.agentscope.sandbox-image` | `ubuntu:22.04` | 仅 `docker` 使用，需宿主机 Docker CLI 可用；不可用时回退 legacy |
 
-`agentscope` 引擎仅注册 6 个只读工具（日志/Trace/慢链路/指标/拓扑/服务列表），仍受 `ai.autonomy.stage` 门禁约束；默认 `memory` + `none` 不落盘、不调用 Docker。详细设计与 Phase 0/1 验证记录见 `docs/agentscope-java-integration-design.md`。
+`agentscope` 引擎仅注册 6 个只读工具（日志/Trace/慢链路/指标/拓扑/服务列表），仍受 `ai.autonomy.stage` 门禁约束；默认 `memory` + `none` 不落盘、不调用 Docker。**`sandbox=docker` 仅与权限 4（`autonomous`）配套使用，其他阶段会强制 `none`。** 详细设计与 Phase 0/1 验证记录见 `docs/agentscope-java-integration-design.md`。
 
 ### AI 自动化阶段
 

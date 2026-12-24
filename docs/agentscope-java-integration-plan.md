@@ -25,7 +25,7 @@
 - 系统设置页或配置文件（`application.yml` / `system-config.json`；环境变量/系统属性优先）将 `apm.ai.engine` 设为 `agentscope` 时，只读分析走 **AgentScope `HarnessAgent`** + 只读工具；所有新增配置项都必须同时支持页面修改与配置文件修改，重启生效。
 - 选择 `agentscope` 时，系统设置页联动显示（并有对应配置文件项）**状态存储**与**沙箱**两个下拉选择：
   - **状态存储** `apm.ai.agentscope.state-store`（下拉）：`memory`（默认，每请求新建 `InMemoryAgentStateStore`，不落盘）/ `json-file`（`JsonFileAgentStateStore`，目录由 `state-store-path` 指定，默认 `./data/agentscope/state`，本地单实例，已加入 `.gitignore` 并配置清理）/ `redis`（复用服务端共享 `spring.data.redis`，共享模块 `AgentScopeRedisStateStore` 写入 `apm:agentscope:` key；不引入 `agentscope-extensions-redis`；不可用时回退 `memory`；连接参数留空/0 使用共享配置，`redis-password` 走 `SecretStore`/`APM_AGENTSCOPE_REDIS_PASSWORD` 且 GET 脱敏）。
-  - **沙箱** `apm.ai.agentscope.sandbox`（下拉）：`none`（默认，不启用沙箱，不创建容器/不调用 Docker）/ `docker`（`DockerFilesystemSpec`，镜像由 `sandbox-image` 配置，默认 `ubuntu:22.04`，要求宿主机 `docker` CLI 可用）。沙箱只作为文件系统/工作区隔离后端，**不会**因此开放 shell、文件写或 Git 写工具。
+  - **沙箱** `apm.ai.agentscope.sandbox`（下拉）：`none`（默认，不启用沙箱，不创建容器/不调用 Docker）/ `docker`（`DockerFilesystemSpec`，镜像由 `sandbox-image` 配置，默认 `ubuntu:22.04`，要求宿主机 `docker` CLI 可用）；**`docker` 仅与权限 4（`ai.autonomy.stage=autonomous`）配套使用**，其他阶段在配置归一化、页面和运行时均强制 `none`。沙箱只作为文件系统/工作区隔离后端，**不会**因此开放 shell、文件写或 Git 写工具。
   - 切回 `legacy` 时上述配置保留但隐藏/不生效；非法值回退默认（state-store=`memory`、sandbox=`none`）并记录告警。
 - Phase 1 使用 `HarnessAgent` 作为统一 Agent 入口，但按只读/单轮分析场景**显式关闭 Harness 附加能力**（状态存储/沙箱仅按上述选择作为后端，不增加工具权限）：
   - 关闭文件系统/shell/Web 工具、MCP/tools.json、skills、subagents、plan mode、workspace context/AGENTS.md 注入、at-path expansion；
@@ -49,7 +49,7 @@
 - `apm-protocol` / `apm-common` / `apm-agent` / `demo-app` 保持 Java 8 字节码与运行兼容；AgentScope 依赖只能进新建的 `apm-server-harness`（Server 侧 JDK 17），不得进入 `apm-server-ai`/`apm-server-fix` 的直接依赖或任何 Java 8 模块。
 - 保留 `com.apm:*` 坐标、`com.apm.*` 包名、`apm.*` 配置前缀；品牌显示名保持 `apm-ai`。
 - 密钥只来自现有 `system-config.secrets.json`（AES-GCM）/环境变量/`application.yml` 占位解析结果；禁止在日志、异常、响应、提交历史中出现真实密钥。新增的 `redis-password` 同样只保存在 `SecretStore`（key `ai.agentscope.redisPassword`）或环境变量 `APM_AGENTSCOPE_REDIS_PASSWORD`，GET 返回脱敏值，不写入 `system-config.json`。
-- `apm.ai.engine` 与 `apm.ai.agentscope.*` 均属于普通可配置项：必须支持系统设置页修改（`SystemSettings.vue` → `PUT /api/config` → `system-config.json`）和配置文件修改（`application.yml` / 直接编辑 `system-config.json`；系统属性/环境变量优先）；`ai.autonomy.stage` 继续负责阶段门禁，`engine`/状态存储/沙箱不改变阶段权限。
+- `apm.ai.engine` 与 `apm.ai.agentscope.*` 均属于普通可配置项：必须支持系统设置页修改（`SystemSettings.vue` → `PUT /api/config` → `system-config.json`）和配置文件修改（`application.yml` / 直接编辑 `system-config.json`；系统属性/环境变量优先）；`ai.autonomy.stage` 继续负责阶段门禁，`engine`/状态存储不改变阶段权限；**`sandbox=docker` 仅与权限 4（`autonomous`）配套，其他阶段强制 `none`**。
 - `apm.fix.enabled` 默认 `false`、`application.yml:87` 不改；`apm.storage.type` 默认 `opensearch` 不改。
 - 新业务代码继续使用 Jackson 3（`tools.jackson.*`）；AgentScope 的 Jackson 2 类型不得泄漏到 Controller/DTO。
 
@@ -180,7 +180,7 @@
      - “分析引擎”使用**下拉选择（`<a-select>`）**，选项 `legacy`（默认，现有 `LlmClient`/`AnalysisAgent`）与 `agentscope`（只读分析走 `HarnessAgent`，失败自动回退 `legacy`）。
      - **仅当 `config.ai.engine === 'agentscope'` 时**联动显示“状态存储”和“沙箱”两个下拉选择：
        - 状态存储 `<a-select>`：`memory`（内存，默认，无落盘）/ `json-file`（本地文件）/ `redis`（复用服务端共享 Redis）；选择 `json-file` 显示目录输入（`stateStorePath`）；选择 `redis` 显示 host/port/database/密码输入（留空/0 使用共享配置，密码使用 password 控件、占位/脱敏显示）。
-       - 沙箱 `<a-select>`：`none`（关闭，默认）/ `docker`（Docker 隔离）；选择 `docker` 显示镜像输入（`sandboxImage`）。
+       - 沙箱 `<a-select>`：`none`（关闭，默认）/ `docker`（Docker 隔离）；**仅 `autonomyStage === 'autonomous'` 时显示/可选**，选择 `docker` 显示镜像输入（`sandboxImage`）；切换出权限 4 时强制 `none`。
      - 默认配置与 `loadConfig()` 补齐 `engine: 'legacy'` 和 `agentscope` 对象（含嵌套/子字段默认值）；切换回 `legacy` 时保留已保存值但不生效、UI 隐藏相关项；保存时随现有 `PUT /api/config` 提交；提示“保存后重启生效；状态存储/沙箱不改变自动化阶段权限；docker 需宿主机可用 Docker CLI；redis 密码加密保存并仅显示脱敏值”。
    - 配置文件修改：`application.yml` 中 `apm.ai.engine`、`apm.ai.agentscope.*` 为默认值（`system-config.json` 无同名覆盖时生效）；直接编辑 `system-config.json` 的 `ai.engine` / `ai.agentscope.*` 与页面保存等价；环境变量/系统属性优先。页面保存后重启生效（与现有配置一致）。
    - 后续 Phase 2/3 新增的任何 AgentScope 配置（如 harness 能力开关）同样必须同步 `AiProperties`/`AgentScopeProperties`、`application.yml`、`SystemConfigService`、`SystemConfigEnvironmentPostProcessor`、`SystemSettings.vue` 与文档，不得只做单一入口。
@@ -283,7 +283,7 @@
       - `memory`（默认）：每次分析请求新建 `InMemoryAgentStateStore`，不写 `~/.agentscope/state`，不创建 workspace 文件。
       - `json-file`：`new JsonFileAgentStateStore(Paths.get(stateStorePath))`，仅写用户配置目录（默认 `./data/agentscope/state`，校验非空/绝对路径/禁止仓库源码目录与系统敏感目录，目录加入 `.gitignore`）；失败时回退 `memory` 并告警（不静默写到默认 `~/.agentscope/state`）。
       - `redis`（复用服务端共享 `spring.data.redis`）：共享模块 `AgentScopeRedisStateStore` 基于 `StringRedisTemplate`，key 前缀 `apm:agentscope:`，按 `(userId, sessionId)` 隔离；连接/初始化失败时回退 `memory` 并告警，不影响本次只读分析。
-    - 沙箱说明：默认 `none` 不配置 `SandboxFilesystemSpec`、不调用 Docker；`docker` 时通过 `HarnessAgent.builder().filesystem(...)` 挂载 `DockerFilesystemSpec`（镜像 `sandboxImage`，默认 `ubuntu:22.04`，要求宿主机 `docker` CLI 可用），仅作为文件系统/工作区隔离后端；`disableShellTool()/disableFilesystemTools()` 等关闭项保持不变，**不会因此开放 shell、文件写工具或 Git 写权限**；Docker 不可用/启动失败时按受控失败回退 Legacy（不静默改用本机可写文件系统）。
+    - 沙箱说明：默认 `none` 不配置 `SandboxFilesystemSpec`、不调用 Docker；**`docker` 仅 `ai.autonomy.stage=autonomous` 时生效**，其他阶段强制 `none`。`docker` 时通过 `HarnessAgent.builder().filesystem(...)` 挂载 `DockerFilesystemSpec`（镜像 `sandboxImage`，默认 `ubuntu:22.04`，要求宿主机 `docker` CLI 可用），仅作为文件系统/工作区隔离后端；`disableShellTool()/disableFilesystemTools()` 等关闭项保持不变，**不会因此开放 shell、文件写工具或 Git 写权限**；Docker 不可用/启动失败时按受控失败回退 Legacy（不静默改用本机可写文件系统）。
     - 不启用 plan mode、MCP、skills、subagents、memory/consolidation。
     - `RuntimeContext` 传入本轮唯一 `sessionId`（如 `analysis-<uuid>`）与 `userId`（如 `"apm-analysis"`），请求结束即丢弃，不跨请求复用。
   - 用 `harnessAgent.streamEvents(messages, runtimeContext)` 启动，收集：
@@ -352,7 +352,7 @@
 - [x] 共享模块 `apm-server-harness` 依赖树含 `agentscope-core:2.0.5`、`agentscope-harness:2.0.5` 与 `agentscope-extensions-model-openai:2.0.5`，无 `protobuf-java` 4.x；gRPC/protobuf 版本未变化；harness 仅新增自身 jar（或差异有说明）；`apm-server-ai`/`apm-server-fix` 依赖树通过传递获得相同版本。
 - [x] `HarnessAgent` 按 Phase 1 只读关闭项构建成功，不创建/写入 workspace 或 `~/.agentscope/state`，不注册内置工具、不产生额外 LLM 调用（隐藏 `wait_async_results` 已移除）。
 - [x] 状态存储后端结论明确：`memory`（无落盘）与 `json-file`（仅写指定目录）通过；`redis` 复用服务端共享 Spring Data Redis（`apm:agentscope:` 前缀、`(userId, sessionId)` 隔离），不引入 `agentscope-extensions-redis`。
-- [x] 沙箱结论明确：`none` 不调用 Docker；当前环境无 Docker CLI，`docker` 受控失败回退 Legacy 已验证；容器生命周期/敏感挂载待有 Docker 环境补验。仅作为 filesystem/workspace 隔离后端，不开放 shell/写工具。
+- [x] 沙箱结论明确：`none` 不调用 Docker；`docker` 仅权限 4（`autonomous`）生效，其他阶段强制 `none`；当前环境无 Docker CLI，`docker` 受控失败回退 Legacy 已验证；容器生命周期/敏感挂载待有 Docker 环境补验。仅作为 filesystem/workspace 隔离后端，不开放 shell/写工具。
 - [x] `apm-agent` 16 模块仍可用 JDK 8 构建（`JAVA_HOME=D:\jdk mvn -pl apm-agent/apm-agent-all -am package -DskipTests`），依赖树不含 AgentScope，protobuf 仍为 3.24.4。
 - [x] Server 13 模块（含新增 `apm-server-harness`）在 JDK 17 下构建成功，fat jar 可启动；jar 约 103.6 MB（含共享 Redis starter，较仅 core/harness 增加约 10 MB）、启动约 5.5 秒已记录，许可证清单待审计。
 - [x] 当前模型端点真实调用通过：原生 tool calling、最终结果解析、`usage` 采集已实测；`stop/top_k/extraBody` 行为待逐项补验。
@@ -415,7 +415,7 @@ mvn -f demo-app/pom.xml package -DskipTests
 | 超时/并发 | 请求长期阻塞、线程池耗尽 | 模型调用层超时 + 外层 `maxDurationMs` + 并发限制；超时回退 Legacy | Phase 1 压测/冒烟 |
 | 配置双入口不一致/优先级误用 | 页面保存的值覆盖 `application.yml` 导致 yml 修改看似无效；非法值导致引擎误切；页面/JSON/yml 字段名不一致 | 页面、`system-config.json`、`application.yml` 均经 `SystemConfigService` 校验归一化（非法值回退 `legacy` 并 warn）；`SystemConfigEnvironmentPostProcessor` 注入 `apm.ai.engine` 与 `apm.ai.agentscope.*`；UI 提示重启生效与优先级；验收覆盖页面/yml/JSON/环境变量四条路径 | Phase 1 验收 |
 | 状态存储落盘/泄漏 | 默认分析写出 `.agentscope`/`~/.agentscope/state` 或 workspace 文件；`json-file` 路径配置到源码目录；`redis` 不可用阻塞分析；状态跨用户串读 | 默认 `memory` 且每请求新建；`json-file` 路径规范化/黑名单校验并加入 `.gitignore`；`redis` 复用服务端共享 Spring Data Redis，失败回退 `memory` 并 warn；严格 `(userId, sessionId)` 隔离与 `apm:agentscope:` 前缀；密码走 `SecretStore`/环境变量且脱敏 | Phase 0/1 |
-| 沙箱启用/不可用导致越权或阻塞 | `docker` 配置后意外开放 shell/写文件工具，或 Docker 不可用/容器残留/挂载敏感目录；`none` 仍调用 Docker | 沙箱仅作为 `HarnessAgent.filesystem(...)` 隔离后端，Phase 1 关闭项与 6 个只读工具白名单不变；`none` 不创建 spec/不调用 Docker；`docker` 校验镜像、清理容器、不挂载敏感宿主机目录；不可用受控失败回退 Legacy 并 warn | Phase 0/1 |
+| 沙箱启用/不可用导致越权或阻塞 | `docker` 配置后意外开放 shell/写文件工具，或 Docker 不可用/容器残留/挂载敏感目录；`none` 仍调用 Docker；非权限 4 阶段启用沙箱 | 沙箱仅作为 `HarnessAgent.filesystem(...)` 隔离后端，且仅权限 4（`autonomous`）生效；其他阶段配置归一化/运行时强制 `none`；Phase 1 关闭项与 6 个只读工具白名单不变；`none` 不创建 spec/不调用 Docker；`docker` 校验镜像、清理容器、不挂载敏感宿主机目录；不可用受控失败回退 Legacy 并 warn | Phase 0/1 |
 | 密钥泄漏 | 日志/异常出现密钥或请求头 | 禁止输出密钥；检查 AgentScope/Harness debug/trace 日志；关闭 `enableAgentTracingLog`；`/api/config` 保持脱敏 | Phase 1 安全自查 |
 
 **回滚策略**：

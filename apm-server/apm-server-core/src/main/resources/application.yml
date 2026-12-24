@@ -67,7 +67,7 @@ apm:
       redisPort: 0                # 0 使用 spring.data.redis
       redisDatabase: 0
       redisPassword: "${APM_AGENTSCOPE_REDIS_PASSWORD:}"  # 留空使用 spring.data.redis.password
-      sandbox: none               # none（默认）| docker（仅 filesystem/workspace 隔离）
+      sandbox: none               # none | docker（仅 ai.autonomy.stage=autonomous 可用）
       sandboxImage: ubuntu:22.04  # 仅 docker 使用
     llm:
       endpoint: https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions

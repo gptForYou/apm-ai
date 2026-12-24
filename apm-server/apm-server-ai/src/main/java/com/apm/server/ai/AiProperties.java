@@ -19,11 +19,14 @@ public class AiProperties {
     private Llm llm = new Llm();
     private Cache cache = new Cache();
     private Analysis analysis = new Analysis();
+    private Autonomy autonomy = new Autonomy();
 
     public boolean isEnabled() { return enabled; }
     public void setEnabled(boolean enabled) { this.enabled = enabled; }
     public String getEngine() { return engine; }
     public void setEngine(String engine) { this.engine = engine; }
+    public Autonomy getAutonomy() { return autonomy; }
+    public void setAutonomy(Autonomy autonomy) { this.autonomy = autonomy; }
     public Llm getLlm() { return llm; }
     public void setLlm(Llm llm) { this.llm = llm; }
     public Cache getCache() { return cache; }
@@ -80,6 +83,14 @@ public class AiProperties {
         public void setSeed(Integer seed) { this.seed = seed; }
         public String getExtraBody() { return extraBody; }
         public void setExtraBody(String extraBody) { this.extraBody = extraBody; }
+    }
+
+    public static class Autonomy {
+        /** 自动化阶段：off/readonly/confirm-fix/auto-fix/autonomous；仅 autonomous 允许沙箱。 */
+        private String stage = "readonly";
+
+        public String getStage() { return stage; }
+        public void setStage(String stage) { this.stage = stage; }
     }
 
     public static class Cache {

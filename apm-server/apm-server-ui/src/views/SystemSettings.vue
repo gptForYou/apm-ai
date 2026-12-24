@@ -216,13 +216,13 @@
                     </div>
                   </a-form-item>
                 </a-col>
-                <a-col :span="8">
+                <a-col v-if="autonomyStage === 'autonomous'" :span="8">
                   <a-form-item label="沙箱">
                     <a-select v-model:value="config.ai.agentscope.sandbox" style="width: 100%">
                       <a-select-option value="none">none（默认，不调用 Docker）</a-select-option>
                       <a-select-option value="docker">docker（仅 filesystem/workspace 隔离）</a-select-option>
                     </a-select>
-                    <div class="field-hint">沙箱不开放 shell、文件写或 Git 写权限。</div>
+                    <div class="field-hint">仅权限 4（完全自主）可启用；沙箱不开放 shell、文件写或 Git 写权限。</div>
                   </a-form-item>
                 </a-col>
               </template>
@@ -234,13 +234,19 @@
                   <div class="field-hint">仅 json-file 使用；不得指向源码目录或系统敏感目录，默认目录已加入 .gitignore。</div>
                 </a-form-item>
               </a-col>
-              <a-col v-if="config.ai.agentscope.sandbox === 'docker'" :span="12">
+              <a-col v-if="config.ai.agentscope.sandbox === 'docker' && autonomyStage === 'autonomous'" :span="12">
                 <a-form-item label="Docker 镜像 (sandboxImage)">
                   <a-input v-model:value="config.ai.agentscope.sandboxImage" placeholder="ubuntu:22.04" />
                   <div class="field-hint">要求宿主机 docker CLI 可用；不可用时受控失败并回退 legacy。</div>
                 </a-form-item>
               </a-col>
             </a-row>
+            <a-alert v-if="config.ai.engine === 'agentscope' && autonomyStage !== 'autonomous'" type="info" show-icon style="margin-top: 4px">
+              <template #message>沙箱仅与权限 4（完全自主）配套</template>
+              <template #description>
+                当前阶段会强制 sandbox=none；如需启用 docker 沙箱，请先在“自动化阶段与权限”选择“完全自主”。
+              </template>
+            </a-alert>
             <a-row v-if="config.ai.engine === 'agentscope' && config.ai.agentscope.stateStore === 'redis'" :gutter="24">
               <a-col :span="6">
                 <a-form-item label="Redis Host（可选）">
@@ -1002,6 +1008,9 @@ const autonomyStage = computed({
     config.ai.enabled = readOnlyOrAbove
     config.ai.analysis.agent.enabled = readOnlyOrAbove
     config.fix.enabled = value === 'confirm-fix' || value === 'auto-fix' || value === 'autonomous'
+    if (value !== 'autonomous') {
+      config.ai.agentscope.sandbox = 'none'
+    }
   }
 })
 
@@ -1237,6 +1246,9 @@ async function loadConfig() {
       config.ai.analysis = { ...defaultAnalysis, ...(data.ai.analysis || {}) }
       config.ai.analysis.agent = { ...defaultAgent, ...((data.ai.analysis || {}).agent || {}) }
       config.ai.autonomy = { ...defaultAutonomy, ...(data.ai.autonomy || {}) }
+      if (config.ai.autonomy.stage !== 'autonomous') {
+        config.ai.agentscope.sandbox = 'none'
+      }
       config.ai.baseUrl = toBaseUrl(data.ai.endpoint || config.ai.endpoint)
       provider.value = detectProvider(config.ai.baseUrl)
     }
@@ -1274,6 +1286,9 @@ async function saveAll() {
   saving.value = true
   saved.value = false
   try {
+    if (autonomyStage.value !== 'autonomous') {
+      config.ai.agentscope.sandbox = 'none'
+    }
     const aiPayload = { ...config.ai, endpoint: resolvedEndpoint.value, enabled: autonomyStage.value !== 'off' }
     delete aiPayload.baseUrl
     await axios.put('/api/config', {

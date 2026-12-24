@@ -54,7 +54,7 @@
    - 模块依赖方向 `core -> ai/fix -> agentscope`，共享模块不反向依赖 `core`/`ai`/`fix`，避免循环依赖；`apm-server-core` 通过现有对 `apm-server-ai`/`apm-server-fix` 的依赖传递获得该模块，`apm-all-in-one` 无需改动。
 7. **状态存储与沙箱可选配置（Phase 0 已给出结论）**
    - 状态存储默认 `memory`（每请求新建 `InMemoryAgentStateStore`，无落盘）；`json-file` 使用 `JsonFileAgentStateStore(rootDirectory)`，目录可配置（默认 `./data/agentscope/state`，本地单实例，已加入 `.gitignore` 并做路径校验）；**`redis` 复用服务端共享的 Spring Data Redis（`spring.data.redis.*`）**，由共享模块内的 `AgentScopeRedisStateStore` 实现 `AgentStateStore`，key 前缀 `apm:agentscope:`、按 `(userId, sessionId)` 隔离，不引入 `agentscope-extensions-redis` 的 Jedis/Redisson/Lettuce 三套客户端；Redis 未配置/连接失败时回退 `memory` 并告警。
-   - 沙箱默认 `none`（不配置 `SandboxFilesystemSpec`、不调用 Docker）；`docker` 使用 harness 内置 `DockerFilesystemSpec`/`DockerSandboxClient`（默认镜像 `ubuntu:22.04`，要求宿主机 `docker` CLI 可用），通过 `HarnessAgent.builder().filesystem(...)` 挂载，仅作为文件系统/工作区隔离后端。Phase 1 仍显式关闭 filesystem/shell/web 等工具，**不会因启用沙箱开放 shell、文件写工具或 Git 写权限**；当前开发机无 Docker CLI，Phase 0 已验证不可用时受控失败并回退 Legacy（不静默改用本机可写文件系统）。`agentscope-extensions-sandbox:2.0.5` 是 Kubernetes/AgentRun/Daytona/E2B 聚合模块，不用于首版。
+   - 沙箱默认 `none`（不配置 `SandboxFilesystemSpec`、不调用 Docker）；**`docker` 仅与权限 4（`ai.autonomy.stage=autonomous`）配套使用**，其他阶段在配置归一化、页面和运行时均强制 `none`。`docker` 使用 harness 内置 `DockerFilesystemSpec`/`DockerSandboxClient`（默认镜像 `ubuntu:22.04`，要求宿主机 `docker` CLI 可用），通过 `HarnessAgent.builder().filesystem(...)` 挂载，仅作为文件系统/工作区隔离后端。Phase 1 仍显式关闭 filesystem/shell/web 等工具，**不会因启用沙箱开放 shell、文件写工具或 Git 写权限**；当前开发机无 Docker CLI，Phase 0 已验证不可用时受控失败并回退 Legacy（不静默改用本机可写文件系统）。`agentscope-extensions-sandbox:2.0.5` 是 Kubernetes/AgentRun/Daytona/E2B 聚合模块，不用于首版。
 
 ### 0.3 最终路线：在已完成升级的基础上直接内嵌
 
@@ -338,7 +338,7 @@
 1. **引擎抽象与灰度**
    - 新增 `AiEngine` 接口，现有 `AnalysisAgent`/`LogAnalyzer`/`ConversationQueryEngine` 的调用路径通过接口适配；`apm.ai.engine=legacy`（默认）或 `agentscope`。
    - AgentScope 初始化失败、调用超时、解析异常时自动回退 Legacy，保证 `/api/ai/analyze`、`/api/ai/query`、`/api/ai/token-stats` 可用。
-   - 引擎选择与 `agentscope` 专属配置（`apm.ai.engine`、`apm.ai.agentscope.state-store`、`state-store-path`、`redis-*`、`sandbox`、`sandbox-image`）与其他 `apm.ai.*` 配置一样支持双入口：系统设置页（`SystemSettings.vue` 下拉选择，选中 `agentscope` 时联动显示状态存储/沙箱，保存到 `system-config.json`，重启生效）与配置文件（`application.yml` 默认值 / 直接编辑 `system-config.json`；环境变量/系统属性优先）。`ai.autonomy.stage` 继续作为唯一自动化门禁，`engine`/状态存储/沙箱只切换只读分析实现与后端，不能绕过阶段限制。
+   - 引擎选择与 `agentscope` 专属配置（`apm.ai.engine`、`apm.ai.agentscope.state-store`、`state-store-path`、`redis-*`、`sandbox`、`sandbox-image`）与其他 `apm.ai.*` 配置一样支持双入口：系统设置页（`SystemSettings.vue` 下拉选择，选中 `agentscope` 时联动显示状态存储/沙箱，保存到 `system-config.json`，重启生效）与配置文件（`application.yml` 默认值 / 直接编辑 `system-config.json`；环境变量/系统属性优先）。`ai.autonomy.stage` 继续作为唯一自动化门禁，`engine`/状态存储不改变阶段权限；**`sandbox=docker` 仅与权限 4（`autonomous`）配套，其他阶段强制 `none`**。
 
 2. **只读工具与权限边界**
    - 将现有 `AnalysisTool`/`ReadOnlyTools` 包装为 AgentScope `AgentTool`/`ToolBase`：只暴露日志/链路/指标/数据库元数据等只读查询，不提供 shell、文件写入、Git 写操作。
@@ -376,7 +376,7 @@
      - `state-store` 非法值归一化为 `memory`；`legacy` 引擎下这些配置保留但不加载。
    - **沙箱装配（按 `apm.ai.agentscope.sandbox`）**：
      - `none`（默认）：不创建 `SandboxFilesystemSpec`/`DockerSandboxClient`，不调用 Docker。
-     - `docker`：`HarnessAgent.builder().filesystem(SandboxFilesystemSpec)` 传入 `DockerFilesystemSpec`（镜像来自 `sandbox-image`，默认 `ubuntu:22.04`，需宿主机 `docker` CLI 可用）；`SandboxLifecycleMiddleware` 负责生命周期清理，不挂载敏感宿主机目录；Docker 不可用/启动失败按异常回退 Legacy 并 warn（不静默切换到本机可写文件系统）。
+     - `docker`：**仅 `ai.autonomy.stage=autonomous`（权限 4）时生效**；其他阶段配置归一化/运行时强制 `none`。`HarnessAgent.builder().filesystem(SandboxFilesystemSpec)` 传入 `DockerFilesystemSpec`（镜像来自 `sandbox-image`，默认 `ubuntu:22.04`，需宿主机 `docker` CLI 可用）；`SandboxLifecycleMiddleware` 负责生命周期清理，不挂载敏感宿主机目录；Docker 不可用/启动失败按异常回退 Legacy 并 warn（不静默切换到本机可写文件系统）。
      - 关键安全边界：即使 `sandbox=docker`，Phase 1 的 `disableShellTool()`/`disableFilesystemTools()` 等关闭项与 6 个只读工具白名单保持不变；沙箱仅作为文件系统/工作区隔离后端，不授予 shell/文件写/Git 写能力。
      - `sandbox` 非法值归一化为 `none`。
 
@@ -427,7 +427,7 @@
 - `state-store=memory`：运行后未创建 `~/.agentscope`、未在 workspace 写文件；workspace 使用临时占位目录 `%TEMP%/apm-agentscope/workspace`。
 - `state-store=json-file`：仅写入配置的 `target/agentscope-state-test` 目录（`apm-analysis/analysis-<uuid>/agent_state.json`），未写 `~/.agentscope/state`；目录已加入 `.gitignore` 约定。
 - 配置双入口：`system-config.json` 写入 `ai.engine`/`ai.agentscope` 后重启生效；`/api/config`、`/api/config/ai` 返回新字段且密钥脱敏；PUT 非法值（engine=foo、stateStore=foo、sandbox=foo、port=70000、database=-5、空路径/镜像）归一化为 `legacy`/`memory`/`none`/`0`/`0`/默认路径/`ubuntu:22.04`；`stateStore=redis` 保留并复用共享 Redis。
-- 当前开发机无 Docker CLI：`sandbox=docker` 时 `AgentScopeSandboxFactory.isDockerAvailable()` 返回 false，按受控失败回退 Legacy；未静默改用本机可写文件系统。
+- 当前开发机无 Docker CLI：`sandbox=docker` 且 `ai.autonomy.stage=autonomous` 时 `AgentScopeSandboxFactory.isDockerAvailable()` 返回 false，按受控失败回退 Legacy；`readonly` 等非权限 4 阶段即使配置 `docker`，配置归一化与运行时也会强制忽略/置为 `none`，未静默改用本机可写文件系统。
 
 **未完成/待后续**
 
@@ -465,7 +465,7 @@
 - [x] `apm-all-in-one` fat jar 体积已记录（约 103.6 MB，含共享 Redis starter，较仅 core/harness 增加约 10 MB）；启动时间约 5.5 秒；许可证以 Apache 2.0 为主，完整清单待审计。
 - [x] Phase 1 验收（部分）：`/api/ai/analyze` 在 legacy/agentscope 下返回结构一致；AgentScope 失败自动回退 Legacy 的代码路径已实现并具备 `docker` 不可用实测；`/api/ai/query`、`/api/ai/token-stats`、缓存命中 0 Token 仍需回归。
 - [x] `apm.ai.engine` 与 `apm.ai.agentscope.*` 双入口验证：`system-config.json` 保存/重启生效、`/api/config` 返回与脱敏、PUT 非法值归一化已验证；`application.yml` 默认值、系统属性/环境变量最高优先级待合并前补验。
-- [x] `agentscope` 状态存储/沙箱配置效果：页面下拉与联动字段已实现；默认 `memory` 无落盘、`json-file` 仅写配置目录已实测；`redis` 复用服务端共享 Redis，已验证 `apm:agentscope:` key 与 `(userId, sessionId)` 隔离，不可用回退 `memory`；`none` 不调用 Docker；当前环境无 Docker，`docker` 受控失败回退 Legacy 已实测；任一配置均未开放 shell/文件写/Git 写。
+- [x] `agentscope` 状态存储/沙箱配置效果：页面下拉与联动字段已实现；默认 `memory` 无落盘、`json-file` 仅写配置目录已实测；`redis` 复用服务端共享 Redis，已验证 `apm:agentscope:` key 与 `(userId, sessionId)` 隔离，不可用回退 `memory`；`none` 不调用 Docker；**`docker` 仅权限 4（`autonomous`）可用，其他阶段强制 `none`**；当前环境无 Docker，`docker` 受控失败回退 Legacy 已实测；任一配置均未开放 shell/文件写/Git 写。
 - [x] Redis 方案：不引入 `agentscope-extensions-redis`（Boot BOM 下 jedis 7.0.0 / redisson 4.2.0 / lettuce-core 6.8.2.RELEASE + Netty 4.2.10），改为共享模块自定义 `AgentScopeRedisStateStore` 复用服务端 `spring.data.redis`。
 - [ ] 工具白名单、参数/结果截断、`ai.autonomy.stage` 各阶段行为（off/readonly/confirm-fix/auto-fix/autonomous）完整验证；Phase 0 已覆盖只读工具与总调用上限。
 - [ ] Phase 2/3 的 AgentStateStore 隔离与 `FixPipeline` 门禁回归。
