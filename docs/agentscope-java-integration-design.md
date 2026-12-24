@@ -54,7 +54,7 @@
    - 模块依赖方向 `core -> ai/fix -> agentscope`，共享模块不反向依赖 `core`/`ai`/`fix`，避免循环依赖；`apm-server-core` 通过现有对 `apm-server-ai`/`apm-server-fix` 的依赖传递获得该模块，`apm-all-in-one` 无需改动。
 7. **状态存储与沙箱可选配置（Phase 0 已给出结论）**
    - 状态存储默认 `memory`（每请求新建 `InMemoryAgentStateStore`，无落盘）；`json-file` 使用 `JsonFileAgentStateStore(rootDirectory)`，目录可配置（默认 `./data/agentscope/state`，本地单实例，已加入 `.gitignore` 并做路径校验）；**`redis` 复用服务端共享的 Spring Data Redis（`spring.data.redis.*`）**，由共享模块内的 `AgentScopeRedisStateStore` 实现 `AgentStateStore`，key 前缀 `apm:agentscope:`、按 `(userId, sessionId)` 隔离，不引入 `agentscope-extensions-redis` 的 Jedis/Redisson/Lettuce 三套客户端；Redis 未配置/连接失败时回退 `memory` 并告警。
-   - 沙箱默认 `none`（不配置 `SandboxFilesystemSpec`、不调用 Docker）；**`docker` 仅与权限 4（`ai.autonomy.stage=autonomous`）配套使用**，其他阶段在配置归一化、页面和运行时均强制 `none`。`docker` 使用 harness 内置 `DockerFilesystemSpec`/`DockerSandboxClient`（默认镜像 `ubuntu:22.04`，要求宿主机 `docker` CLI 可用），通过 `HarnessAgent.builder().filesystem(...)` 挂载，仅作为文件系统/工作区隔离后端。Phase 1 仍显式关闭 filesystem/shell/web 等工具，**不会因启用沙箱开放 shell、文件写工具或 Git 写权限**；当前开发机无 Docker CLI，Phase 0 已验证不可用时受控失败并回退 Legacy（不静默改用本机可写文件系统）。`agentscope-extensions-sandbox:2.0.5` 是 Kubernetes/AgentRun/Daytona/E2B 聚合模块，不用于首版。
+   - 沙箱默认 `none`（不配置 `SandboxFilesystemSpec`、不调用 Docker）；**`docker` 仅与权限 4（`ai.autonomy.stage=autonomous`）配套使用**，其他阶段在配置归一化、页面和运行时均强制 `none`。`docker` 使用 harness 内置 `DockerFilesystemSpec`/`DockerSandboxClient`（默认镜像 `ubuntu:22.04`，要求宿主机 `docker` CLI 可用），通过 `HarnessAgent.builder().filesystem(...)` 挂载。**Phase 1 只读分析仍显式关闭 filesystem/shell/web 工具，不授予 shell/文件写/Git 写；Phase 3 修复扩展操作（Shell / 任意文件修改）在 Docker 沙箱内执行，不直接写宿主机，Git 写仍由 `FixPipeline` 控制。** 当前开发机无 Docker CLI，Phase 0 已验证不可用时受控失败并回退 Legacy（不静默改用本机可写文件系统）。`agentscope-extensions-sandbox:2.0.5` 是 Kubernetes/AgentRun/Daytona/E2B 聚合模块，不用于首版。
 
 ### 0.3 最终路线：在已完成升级的基础上直接内嵌
 
@@ -150,7 +150,7 @@
   - `apm.ai.agentscope.state-store`：`memory`（默认，每请求新建 `InMemoryAgentStateStore`，无落盘）/ `json-file`（`JsonFileAgentStateStore`，写 `state-store-path`）/ `redis`（复用服务端共享 `spring.data.redis`，由 `AgentScopeRedisStateStore` 写入 `apm:agentscope:` key；不可用时回退 `memory`）。
   - `apm.ai.agentscope.state-store-path`：`json-file` 根目录，默认 `./data/agentscope/state`；规范化绝对路径、禁止仓库源码目录/系统敏感目录，默认目录加入 `.gitignore`。
   - `apm.ai.agentscope.redis-host`（留空使用 `spring.data.redis.host`）、`redis-port`（0 使用共享端口）、`redis-database`（0 使用共享库）、`redis-password`（留空使用 `spring.data.redis.password`；也可来自 `SecretStore` key `ai.agentscope.redisPassword` 或环境变量 `APM_AGENTSCOPE_REDIS_PASSWORD`，不写 `system-config.json` 明文，GET 返回脱敏值）；key 前缀 `apm:agentscope:`、按 `(userId, sessionId)` 隔离。
-  - `apm.ai.agentscope.sandbox`：`none`（默认，不创建 sandbox spec、不调用 Docker）/ `docker`（`DockerFilesystemSpec`，仅作为 filesystem/workspace 隔离后端，不开放 shell/写工具）。
+  - `apm.ai.agentscope.sandbox`：`none`（默认，不创建 sandbox spec、不调用 Docker）/ `docker`（`DockerFilesystemSpec`，仅权限 4 可用；Phase 1 只读分析不开放 shell/写工具，Phase 3 修复扩展操作在 Docker 沙箱内执行）。
   - `apm.ai.agentscope.sandbox-image`：Docker 镜像，默认 `ubuntu:22.04`。
   - 页面：`SystemSettings.vue` 在 `config.ai.engine === 'agentscope'` 时联动显示“状态存储”“沙箱”两个 `<a-select>`；`json-file` 显示目录输入，`redis` 显示 host/port/database/密码（脱敏显示），`docker` 显示镜像输入；切回 `legacy` 隐藏且不生效但保留值；`redis` 显示 host/port/database/密码（脱敏显示，留空/0 使用共享 `spring.data.redis`）。
   - 归一化：非法 `state-store` 回退 `memory`、非法 `sandbox` 回退 `none`、redis port 0–65535、database ≥0、路径/镜像非空并回退默认；Redis 不可用时由状态存储工厂回退 `memory`；均记录不含密钥的 warn。`SystemConfigService` 需增加 `@Value` 默认值、`buildAiSection()` 写入嵌套 `ai.agentscope` 对象、`ensureAiAgentscopeFields()` 补齐旧 `system-config.json`，并在 `init()`/`updateConfig()`/`updateAll()` 归一化；`SystemConfigEnvironmentPostProcessor` 映射全部非密钥字段为 `apm.ai.agentscope.*`（密码不从 JSON 读取），非空的 redis host/port/database 覆盖 `spring.data.redis.*`。
@@ -387,7 +387,7 @@
 
 7. **修复流程（Phase 3）**
    - `apm-server-fix` 显式依赖 `apm-server-harness`，`FixConfig`/`CodeAgentService` 注入共享模块的模型工厂、`HarnessAgent` 装配与工具 SPI；Phase 1 修复现有路径保持不变，Phase 3 以 AgentScope 作为代码检索/提案生成增强（产物仍为 `FixProposal`），由 `FixController` + `FixPipeline` 执行路径校验、补丁应用、编译门禁与推送。
-   - 不在 AgentScope 中授予 Git 写权限、shell；沙箱 `none|docker` 已在 Phase 1 作为可选文件系统隔离后端，Phase 3 可结合只读 workspace 白名单使用，但任何写工具/命令执行能力仍不开放；遵守 `ai.autonomy.stage` 与 `fix.enabled` 条件。
+   - 不在 AgentScope 中授予宿主机 Git 写权限或直接宿主机 Shell；沙箱 `none|docker` 在权限 4 下可用，Phase 3 的 Shell / 任意文件修改等扩展操作在 Docker 沙箱内执行，不直接写宿主机；Git 写仍由 `FixPipeline` 执行；遵守 `ai.autonomy.stage` 与 `fix.enabled` 条件。
    - 修复侧新增工具必须通过共享模块的只读工具 SPI 并在 `apm-server-fix` 内做路径/仓库范围校验，不改变 `FixPipeline` 的既有执行边界。
 
 ### 4.3 分阶段计划与验收标准

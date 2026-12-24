@@ -222,7 +222,7 @@
                       <a-select-option value="none">none（默认，不调用 Docker）</a-select-option>
                       <a-select-option value="docker">docker（仅 filesystem/workspace 隔离）</a-select-option>
                     </a-select>
-                    <div class="field-hint">仅权限 4（完全自主）可启用；沙箱不开放 shell、文件写或 Git 写权限。</div>
+                    <div class="field-hint">仅权限 4（完全自主）可启用；Docker 沙箱内可执行 Shell / 任意文件修改等修复扩展操作，不直接写宿主机；Git 写仍由 FixPipeline 控制。</div>
                   </a-form-item>
                 </a-col>
               </template>
@@ -273,8 +273,8 @@
             <a-alert v-if="config.ai.engine === 'agentscope'" type="info" show-icon style="margin-top: 4px">
               <template #message>AgentScope 只读分析</template>
               <template #description>
-                仅允许 6 个只读查询工具（日志/Trace/指标/拓扑/服务列表）；状态存储与沙箱只作为后端选择，
-                不会改变 ai.autonomy.stage 权限，也不会开放 shell、文件写或 Git 写。保存后重启生效。
+                仅允许 6 个只读查询工具（日志/Trace/指标/拓扑/服务列表）；Docker 沙箱用于权限 4 的修复扩展操作，
+                不改变只读分析工具白名单；Git 写仍由 FixPipeline 控制。保存后重启生效。
               </template>
             </a-alert>
           </a-form>
@@ -378,7 +378,7 @@
               <template #message>单选阶段，只授予对应权限</template>
               <template #description>
                 选择“关闭 AI”后 AI 接口与修复均不可用；选择“只读分析”不会获得写文件或 Shell 权限；选择“人工确认修复”仍需人工确认后才会应用补丁；
-                “自动修复”与“完全自主”会在生成方案后自动应用补丁并推送修复分支，无需人工确认。
+                “自动修复”与“完全自主”会在生成方案后自动应用补丁并推送修复分支；完全自主 + Docker 可在沙箱内执行 Shell / 任意文件修改等扩展操作，不直接写宿主机。
               </template>
             </a-alert>
             <a-alert v-if="isAutoApplyStage" type="warning" show-icon style="margin-bottom: 16px">
@@ -418,7 +418,7 @@
               <a-tag color="orange">自动</a-tag> 生成方案后无需人工确认，自动应用补丁、编译、失败回滚、推送修复分支
             </a-descriptions-item>
             <a-descriptions-item label="完全自主权限">
-              <a-tag color="volcano">自动</a-tag> 沿用自动修复流水线；Shell / 任意文件修改等扩展操作需独立沙箱（预留）
+              <a-tag color="volcano">自动</a-tag> 沿用自动修复流水线；Shell / 任意文件修改等扩展操作在 Docker 沙箱内执行，不直接写宿主机
             </a-descriptions-item>
           </a-descriptions>
         </a-card>
@@ -990,7 +990,7 @@ const autonomyStages = [
   { key: 'readonly', title: '1. 只读分析 Agent', description: '日志 / Trace / 指标 / 拓扑只读查询；禁止写文件、Shell、Git。' },
   { key: 'confirm-fix', title: '2. 人工确认修复', description: '生成补丁方案，人工确认后应用、编译、失败回滚、推送修复分支。' },
   { key: 'auto-fix', title: '3. 自动修复', description: '生成方案后无需人工确认，自动应用补丁、编译、失败回滚并推送修复分支。' },
-  { key: 'autonomous', title: '4. 完全自主', description: '沿用自动修复流水线自动执行；Shell / 任意文件修改等扩展操作需独立沙箱（预留）。' }
+  { key: 'autonomous', title: '4. 完全自主', description: '沿用自动修复流水线自动执行；Docker 环境可在沙箱内执行 Shell / 任意文件修改等扩展操作。' }
 ]
 
 const autonomyStage = computed({
@@ -1051,7 +1051,7 @@ const fixStageAlert = computed(() => {
       return {
         type: 'warning',
         title: '已关联阶段 4：完全自主',
-        description: '沿用自动修复流水线自动应用并推送；Shell / 任意文件修改等扩展操作需独立沙箱。'
+        description: '沿用自动修复流水线自动应用并推送；Shell / 任意文件修改等扩展操作在 Docker 沙箱内执行，不直接写宿主机。'
       }
     default:
       return {

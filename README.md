@@ -213,7 +213,7 @@ apm.report_interval_ms=1000
 | `apm.ai.engine` | `legacy` | `legacy` / `agentscope`；非法值回退 `legacy` |
 | `apm.ai.agentscope.state-store` | `memory` | `memory`（无落盘）/ `json-file`（写 `state-store-path`）/ `redis`（复用服务端共享 `spring.data.redis`，不可用时回退 `memory`） |
 | `apm.ai.agentscope.state-store-path` | `./data/agentscope/state` | 仅 `json-file` 使用；不得指向源码/系统敏感目录，默认目录已加入 `.gitignore` |
-| `apm.ai.agentscope.sandbox` | `none` | `none` / `docker`；**仅权限 4（`autonomous`）可用**，其他阶段强制 `none`；沙箱仅作为 filesystem/workspace 隔离后端，不开放 shell/文件写/Git 写 |
+| `apm.ai.agentscope.sandbox` | `none` | `none` / `docker`；**仅权限 4（`autonomous`）可用**，其他阶段强制 `none`；Docker 沙箱内可执行 Shell / 任意文件修改等修复扩展操作，不直接写宿主机；Git 写仍由 FixPipeline 控制 |
 | `apm.ai.agentscope.sandbox-image` | `ubuntu:22.04` | 仅 `docker` 使用，需宿主机 Docker CLI 可用；不可用时回退 legacy |
 
 `agentscope` 引擎仅注册 6 个只读工具（日志/Trace/慢链路/指标/拓扑/服务列表），仍受 `ai.autonomy.stage` 门禁约束；默认 `memory` + `none` 不落盘、不调用 Docker。**`sandbox=docker` 仅与权限 4（`autonomous`）配套使用，其他阶段会强制 `none`。** 详细设计与 Phase 0/1 验证记录见 `docs/agentscope-java-integration-design.md`。
@@ -228,7 +228,7 @@ apm.report_interval_ms=1000
 | `readonly`（默认） | 开启 | 关闭 | 只读分析与查询；不注册修复接口 |
 | `confirm-fix` | 开启 | 开启 | 生成修复提案，需人工调用确认接口后执行流水线 |
 | `auto-fix` | 开启 | 开启 | 生成修复提案并自动提交流水线执行 |
-| `autonomous` | 开启 | 开启 | 同 `auto-fix` 当前自动执行逻辑，预留给后续自主决策阶段 |
+| `autonomous` | 开启 | 开启 | 同 `auto-fix` 当前自动执行逻辑；Docker 环境可在沙箱内执行 Shell / 任意文件修改等扩展操作，不直接写宿主机 |
 
 启用修复前还需配置 `fix.git.repo-url`（或 `APM_FIX_REPO_URL`）、默认分支与可选的仓库令牌。
 

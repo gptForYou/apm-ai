@@ -25,7 +25,7 @@
 - 系统设置页或配置文件（`application.yml` / `system-config.json`；环境变量/系统属性优先）将 `apm.ai.engine` 设为 `agentscope` 时，只读分析走 **AgentScope `HarnessAgent`** + 只读工具；所有新增配置项都必须同时支持页面修改与配置文件修改，重启生效。
 - 选择 `agentscope` 时，系统设置页联动显示（并有对应配置文件项）**状态存储**与**沙箱**两个下拉选择：
   - **状态存储** `apm.ai.agentscope.state-store`（下拉）：`memory`（默认，每请求新建 `InMemoryAgentStateStore`，不落盘）/ `json-file`（`JsonFileAgentStateStore`，目录由 `state-store-path` 指定，默认 `./data/agentscope/state`，本地单实例，已加入 `.gitignore` 并配置清理）/ `redis`（复用服务端共享 `spring.data.redis`，共享模块 `AgentScopeRedisStateStore` 写入 `apm:agentscope:` key；不引入 `agentscope-extensions-redis`；不可用时回退 `memory`；连接参数留空/0 使用共享配置，`redis-password` 走 `SecretStore`/`APM_AGENTSCOPE_REDIS_PASSWORD` 且 GET 脱敏）。
-  - **沙箱** `apm.ai.agentscope.sandbox`（下拉）：`none`（默认，不启用沙箱，不创建容器/不调用 Docker）/ `docker`（`DockerFilesystemSpec`，镜像由 `sandbox-image` 配置，默认 `ubuntu:22.04`，要求宿主机 `docker` CLI 可用）；**`docker` 仅与权限 4（`ai.autonomy.stage=autonomous`）配套使用**，其他阶段在配置归一化、页面和运行时均强制 `none`。沙箱只作为文件系统/工作区隔离后端，**不会**因此开放 shell、文件写或 Git 写工具。
+  - **沙箱** `apm.ai.agentscope.sandbox`（下拉）：`none`（默认，不启用沙箱，不创建容器/不调用 Docker）/ `docker`（`DockerFilesystemSpec`，镜像由 `sandbox-image` 配置，默认 `ubuntu:22.04`，要求宿主机 `docker` CLI 可用）；**`docker` 仅与权限 4（`ai.autonomy.stage=autonomous`）配套使用**，其他阶段在配置归一化、页面和运行时均强制 `none`。Phase 1 只读分析仍不开放 shell/文件写；Phase 3 修复扩展操作（Shell / 任意文件修改）在 Docker 沙箱内执行，不直接写宿主机，Git 写仍由 `FixPipeline` 控制。
   - 切回 `legacy` 时上述配置保留但隐藏/不生效；非法值回退默认（state-store=`memory`、sandbox=`none`）并记录告警。
 - Phase 1 使用 `HarnessAgent` 作为统一 Agent 入口，但按只读/单轮分析场景**显式关闭 Harness 附加能力**（状态存储/沙箱仅按上述选择作为后端，不增加工具权限）：
   - 关闭文件系统/shell/Web 工具、MCP/tools.json、skills、subagents、plan mode、workspace context/AGENTS.md 注入、at-path expansion；
@@ -283,7 +283,7 @@
       - `memory`（默认）：每次分析请求新建 `InMemoryAgentStateStore`，不写 `~/.agentscope/state`，不创建 workspace 文件。
       - `json-file`：`new JsonFileAgentStateStore(Paths.get(stateStorePath))`，仅写用户配置目录（默认 `./data/agentscope/state`，校验非空/绝对路径/禁止仓库源码目录与系统敏感目录，目录加入 `.gitignore`）；失败时回退 `memory` 并告警（不静默写到默认 `~/.agentscope/state`）。
       - `redis`（复用服务端共享 `spring.data.redis`）：共享模块 `AgentScopeRedisStateStore` 基于 `StringRedisTemplate`，key 前缀 `apm:agentscope:`，按 `(userId, sessionId)` 隔离；连接/初始化失败时回退 `memory` 并告警，不影响本次只读分析。
-    - 沙箱说明：默认 `none` 不配置 `SandboxFilesystemSpec`、不调用 Docker；**`docker` 仅 `ai.autonomy.stage=autonomous` 时生效**，其他阶段强制 `none`。`docker` 时通过 `HarnessAgent.builder().filesystem(...)` 挂载 `DockerFilesystemSpec`（镜像 `sandboxImage`，默认 `ubuntu:22.04`，要求宿主机 `docker` CLI 可用），仅作为文件系统/工作区隔离后端；`disableShellTool()/disableFilesystemTools()` 等关闭项保持不变，**不会因此开放 shell、文件写工具或 Git 写权限**；Docker 不可用/启动失败时按受控失败回退 Legacy（不静默改用本机可写文件系统）。
+    - 沙箱说明：默认 `none` 不配置 `SandboxFilesystemSpec`、不调用 Docker；**`docker` 仅 `ai.autonomy.stage=autonomous` 时生效**，其他阶段强制 `none`。`docker` 时通过 `HarnessAgent.builder().filesystem(...)` 挂载 `DockerFilesystemSpec`（镜像 `sandboxImage`，默认 `ubuntu:22.04`，要求宿主机 `docker` CLI 可用）；Phase 1 只读分析仍关闭 shell/文件写工具，**Phase 3 修复扩展操作（Shell / 任意文件修改）在 Docker 沙箱内执行，不直接写宿主机**；Docker 不可用/启动失败时按受控失败回退 Legacy（不静默改用本机可写文件系统）。
     - 不启用 plan mode、MCP、skills、subagents、memory/consolidation。
     - `RuntimeContext` 传入本轮唯一 `sessionId`（如 `analysis-<uuid>`）与 `userId`（如 `"apm-analysis"`），请求结束即丢弃，不跨请求复用。
   - 用 `harnessAgent.streamEvents(messages, runtimeContext)` 启动，收集：
@@ -335,7 +335,7 @@
 ### 阶段 3：修复 Agent 增强（3–5 人日，后续）
 
 - 保持 `FixController`/`CodeAgentService`/`FixPipeline` 现有执行链不变；HarnessAgent 仅作为提案生成/代码检索增强（可评估 Harness 的 workspace 只读上下文、plan mode、skills 作为只读知识源），产物仍为标准 `FixProposal`，由 `FixPipeline` 做路径校验、补丁匹配、编译门禁、commit/push。
-- 沙箱 `none|docker` 在 Phase 1 已作为可选 filesystem/workspace 隔离后端配置；Phase 3 仍不向 AgentScope/HarnessAgent 暴露 Git 写权限、shell、任意命令执行；任何额外工具或 workspace 写能力都必须单独评审，限制为只读工作区与路径白名单，且默认保持关闭。
+- 沙箱 `none|docker` 在权限 4 下可用；Phase 3 的 Shell / 任意文件修改等扩展操作在 Docker 沙箱内执行，不直接写宿主机；Git 写仍由 `FixPipeline` 执行；任何宿主机写工具或命令执行能力仍不开放；遵守 `ai.autonomy.stage` 与 `fix.enabled` 条件。
 - 必须受 `ai.autonomy.stage` 与 `apm.fix.enabled` 双重门禁；默认保持关闭。
 
 ### 阶段 4：生产加固（可选，另计）
