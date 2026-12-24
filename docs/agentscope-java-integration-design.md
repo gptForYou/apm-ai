@@ -61,7 +61,7 @@
 
 **核心策略不变**：
 - `ai.autonomy.stage` 仍是唯一自动化总开关（`SystemConfigEnvironmentPostProcessor.java:54-115`）；新增引擎开关 `apm.ai.engine=legacy|agentscope`（默认 `legacy`）与其他 AI 配置一样，**同时支持系统设置页面修改和配置文件修改**：
-  - 页面：`SystemSettings.vue` AI 配置页修改 `config.ai.engine`，经 `PUT /api/config` 保存到 `system-config.json`，重启生效；`/api/config` 返回该字段（非密钥）。
+  - 页面：`SystemSettings.vue` AI 配置页通过**下拉选择（`<a-select>`）**修改 `config.ai.engine`，经 `PUT /api/config` 保存到 `system-config.json`，重启生效；`/api/config` 返回该字段（非密钥）。
   - 配置文件：`application.yml` 设置 `apm.ai.engine`（默认值），也可直接编辑 `system-config.json`；系统属性/环境变量优先级最高。
   - 优先级沿用现有约定：系统属性/环境变量 > `system-config.json` > `application.yml`。`engine` 只选择只读分析实现，不能绕过阶段门禁。
 - 保留现有 `LlmClient` + `AnalysisAgent` 作为降级实现；AgentScope 接入通过 `AiEngine` 抽象逐步替换，失败可回退。
@@ -294,7 +294,7 @@
 1. **引擎抽象与灰度**
    - 新增 `AiEngine` 接口，现有 `AnalysisAgent`/`LogAnalyzer`/`ConversationQueryEngine` 的调用路径通过接口适配；`apm.ai.engine=legacy`（默认）或 `agentscope`。
    - AgentScope 初始化失败、调用超时、解析异常时自动回退 Legacy，保证 `/api/ai/analyze`、`/api/ai/query`、`/api/ai/token-stats` 可用。
-   - 引擎选择与其他 `apm.ai.*` 配置一样支持双入口：系统设置页（`config.ai.engine`，保存到 `system-config.json`，重启生效）与配置文件（`application.yml` 默认值 / 直接编辑 `system-config.json`；环境变量/系统属性优先）。`ai.autonomy.stage` 继续作为唯一自动化门禁，`engine` 只切换只读分析实现，不能绕过阶段限制。
+   - 引擎选择与其他 `apm.ai.*` 配置一样支持双入口：系统设置页（`config.ai.engine` 下拉选择，保存到 `system-config.json`，重启生效）与配置文件（`application.yml` 默认值 / 直接编辑 `system-config.json`；环境变量/系统属性优先）。`ai.autonomy.stage` 继续作为唯一自动化门禁，`engine` 只切换只读分析实现，不能绕过阶段限制。
 
 2. **只读工具与权限边界**
    - 将现有 `AnalysisTool`/`ReadOnlyTools` 包装为 AgentScope `AgentTool`/`ToolBase`：只暴露日志/链路/指标/数据库元数据等只读查询，不提供 shell、文件写入、Git 写操作。

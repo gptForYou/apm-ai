@@ -133,7 +133,7 @@
      - 新增 `normalizeEngine()`：仅允许 `legacy`/`agentscope`（去空白），未知值归一化为 `legacy` 并记录不含密钥的 warn；在 `init()`、`updateConfig()`、`updateAll()` 的 AI 归一化流程调用。
      - `GET /api/config`、`GET /api/config/ai` 返回 `ai.engine`；`PUT /api/config`、`PUT /api/config/ai` 接收 `ai.engine` 并保存到 `system-config.json`（非密钥字段，明文保存）。
    - `SystemConfigEnvironmentPostProcessor`：增加 `putScalar(props, "apm.ai.engine", ai.get("engine"));`，把 JSON 中的 `ai.engine` 注入为 Spring 属性 `apm.ai.engine`；优先级保持 **系统属性/环境变量 > `system-config.json` > `application.yml`**。
-   - `SystemSettings.vue`（AI 配置页）：新增“分析引擎”配置项（`config.ai.engine`），选项 `legacy`（默认，现有 `LlmClient`/`AnalysisAgent`）与 `agentscope`（只读分析走 `HarnessAgent`，失败自动回退 `legacy`）；默认配置与 `loadConfig()` 补齐 `engine: 'legacy'`；保存随现有 `PUT /api/config` 提交；字段提示“保存后重启生效；不改变自动化阶段权限；不可用时自动回退 legacy”。密钥仍仅显示脱敏值。
+   - `SystemSettings.vue`（AI 配置页）：新增“分析引擎”配置项（`config.ai.engine`），使用**下拉选择（`<a-select>`）**而非单选按钮，选项为 `legacy`（默认，现有 `LlmClient`/`AnalysisAgent`）与 `agentscope`（只读分析走 `HarnessAgent`，失败自动回退 `legacy`），显示对应中文说明；默认配置与 `loadConfig()` 补齐 `engine: 'legacy'`；保存随现有 `PUT /api/config` 提交；字段提示“保存后重启生效；不改变自动化阶段权限；不可用时自动回退 legacy”。密钥仍仅显示脱敏值。
    - 配置文件修改：`application.yml` 中 `apm.ai.engine` 为默认值（`system-config.json` 无同名覆盖时生效）；直接编辑 `system-config.json` 的 `ai.engine` 与页面保存等价；环境变量/系统属性优先。页面保存后重启生效（与现有配置一致）。
    - 后续 Phase 2/3 新增的任何 AgentScope 配置（如状态存储、harness 能力开关）同样必须同步 `AiProperties`、`application.yml`、`SystemConfigService`、`SystemConfigEnvironmentPostProcessor`、`SystemSettings.vue` 与文档，不得只做单一入口。
 4. `AiConfig`：
@@ -304,7 +304,7 @@
   - [ ] `GET /api/ai/test`、`POST /api/ai/query` 行为不变。
 - [ ] 回退验证：故意设置错误的 endpoint/超时/非法响应，`apm.ai.engine=agentscope` 下仍由 Legacy 返回结果，日志有 warn 且不含密钥。
 - [ ] 配置双入口验证：
-  - [ ] 系统设置页：AI 配置页显示并可修改“分析引擎”；保存后 `system-config.json` 写入 `ai.engine`，`GET /api/config`/`GET /api/config/ai` 返回该值，重启后生效（legacy ↔ agentscope）。
+  - [ ] 系统设置页：AI 配置页以**下拉选择**（`<a-select>`）显示并可修改“分析引擎”；保存后 `system-config.json` 写入 `ai.engine`，`GET /api/config`/`GET /api/config/ai` 返回该值，重启后生效（legacy ↔ agentscope）。
   - [ ] 配置文件：`application.yml` 修改 `apm.ai.engine` 在无 `system-config.json` 同名覆盖时生效；直接编辑 `system-config.json` 的 `ai.engine` 与页面保存等价；环境变量/系统属性优先于两者。
   - [ ] 非法值（如 `foo`）经页面保存或配置文件加载后归一化为 `legacy` 并记录 warn，不影响 `/api/ai/analyze`。
   - [ ] 所有新增配置项（Phase 1 为 `apm.ai.engine`）在页面与配置文件中名称/结构一致，密钥仍脱敏且不落日志。
