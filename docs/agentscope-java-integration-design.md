@@ -39,6 +39,7 @@
 2. **依赖体积与审计（中高风险）**
    - `agentscope-core:2.0.5` 的**非可选**传递依赖包括 OkHttp 5.3.2 / Kotlin 2.2.x、MCP SDK 0.17.2、tree-sitter / tree-sitter-bash、SQLite JDBC、OpenTelemetry API/Instrumentation、json-schema-validator、commons-compress 等；`apm-all-in-one` fat jar 会增大，需要测量体积与启动时间并做许可证审计。
    - POM 中 `jedis`、`aliyun-sdk-oss`、`kubernetes-client`、`protobuf-java` 均标记 `optional=true`，**不会进入默认传递依赖**，无需为它们做排除。
+   - `agentscope-harness:2.0.5` POM 直接依赖仅 `agentscope-core:2.0.5`、`jackson-dataformat-yaml:2.21.1`、`commons-compress:1.27.1`、`sqlite-jdbc:3.47.1.0`（后三者已在 core 传递依赖中）；临时依赖树实测加入 harness 后**仅新增 harness 自身 jar（约 1.0 MB）**，Apache 2.0 许可，无新增第三方坐标。
 3. **模型能力与扩展参数兼容性（中风险，未验证）**
    - `OpenAIChatModel` + `GenerateOptions` 支持 `apiKey/baseUrl/endpointPath/modelName`、`temperature/maxTokens/topP/frequencyPenalty/presencePenalty/seed` 与 `additionalBodyParams`（`GenerateOptions.Builder`）；`OpenAIChatFormatter` 对 `stop` 有专门处理、未知参数落入 `extraParams`，可用于等价映射 `extraBody`。
    - 注意：`GenerateOptions` 虽有 `topK` 字段，但 OpenAI formatter 源码未把 `topK` 写入请求；`topK` 需通过 `additionalBodyParams("top_k", ...)` 传递，实际是否被当前模型端点接受需实测。当前自研 `LlmClient` 已支持这些参数（`LlmClient.java:79-101`）。
@@ -54,7 +55,7 @@
 
 | 路线 | 改造后评估 | 建议 |
 | --- | --- | --- |
-| **C-1（推荐）：内嵌 `agentscope-core` + `agentscope-extensions-model-openai`**，在 `AiConfig` 手动装配模型/Agent Bean，不继承 Boot starter | 运行时前提已满足；保留现有 `AiProperties`、密钥优先级、阶段开关；依赖风险集中在 Jackson 2 版本与 fat jar 体积 | **首选**。先做 Phase 0 依赖验证，再接入只读分析 |
+| **C-1（推荐）：内嵌 `agentscope-core` + `agentscope-harness` + `agentscope-extensions-model-openai`**，在 `AiConfig` 手动装配模型/Agent Bean，不继承 Boot starter | 运行时前提已满足；保留现有 `AiProperties`、密钥优先级、阶段开关；依赖风险集中在 Jackson 2 版本与 fat jar 体积；HarnessAgent 默认开启 workspace/memory/compaction/transcript/skills/subagents/内置工具，需在 Phase 1 显式关闭 | **首选**。先做 Phase 0 依赖与 Harness 只读装配验证，再接入只读分析 |
 | C-2：内嵌 `agentscope-spring-boot-starter:2.0.5` | 可用，但多一层 Boot 4.0.1 自动配置依赖，且与现有 `AiConfig` 的自动配置/Bean 所有权需要协调 | 仅当 Phase 0 证明 starter 简化收益明显且无 Bean 冲突时再选 |
 | A：独立 sidecar 运行时（JDK 17，不继承 Server Boot BOM） | 天然隔离 Jackson/Kotlin 等依赖；代价是多进程、内部 HTTP + 工具回调、并发/超时/降级设计 | **降级兜底**：若 Phase 0 证明 Jackson 2 覆盖/依赖体积/许可不可接受，或整包启动与回归无法通过，再退回 A |
 
@@ -69,7 +70,7 @@
 | 阶段 | 内容 | 估算 | 说明 |
 | --- | --- | --- | --- |
 | Phase 0 | 依赖验证 spike：加依赖、`dependency:tree`、Jackson 2.20.2/2.21.1 兼容、Agent 模块不受影响、fat jar 体积、模型 tool calling/usage/参数实测 | **1–2 人日** | 可在独立分支做，不改变默认行为（`apm.ai.engine=legacy`） |
-| Phase 1 | 只读分析内嵌：`AiEngine` 抽象、`AgentScopeEngine`、只读工具适配、Token 映射、缓存与失败降级 | **2–4 人日** + 回归 **1–2 人日** | 建议先上线的最小范围；保留 Legacy 回退 |
+| Phase 1 | 只读分析内嵌：`AiEngine` 抽象、`AgentScopeEngine`、`HarnessAgent` 只读装配（关闭附加能力）、只读工具适配、Token 映射、缓存与失败降级 | **2–4 人日** + 回归 **1–2 人日** | 建议先上线的最小范围；保留 Legacy 回退 |
 | Phase 2 | 对话查询与会话状态（`AgentStateStore`：Redis/JSON） | 2–4 人日 | 注意用户/会话隔离，禁止 GLOBAL 共享 |
 | Phase 3 | 修复 Agent（提案生成，仍走 `FixPipeline`） | 3–5 人日 | 受 `ai.autonomy.stage` 门禁约束 |
 | Phase 4 | 生产加固（状态持久化、可观测性、Durable、审计等） | 另计 | 视运行需求决定 |
@@ -187,9 +188,17 @@
 
 `agentscope-extensions-model-openai:2.0.5` 关键依赖：`agentscope-core:2.0.5`、`jackson-databind:2.21.1`、`reactor-core:3.8.2`。
 
+`agentscope-harness:2.0.5` 关键依赖（2026-12-24 核对 POM）：`agentscope-core:2.0.5`、`jackson-dataformat-yaml:2.21.1`、`commons-compress:1.27.1`、`sqlite-jdbc:3.47.1.0`（Boot BOM 下分别解析为 Jackson 2.20.2 / sqlite-jdbc 3.50.3.0）；Apache 2.0。临时依赖树中加入 harness 仅新增 `agentscope-harness:2.0.5` 自身 jar（约 1.0 MB），不引入新的第三方坐标。
+
 ### 2.3 Agent 能力要点（与集成设计相关）
 
 - **无状态引擎**：Agent 实例持有不可变配置，每个会话状态通过 `AgentStateStore` 按 `(userId, sessionId)` 存取；同会话串行、不同会话并行。
+- **HarnessAgent（`io.agentscope.harness.agent.HarnessAgent`）**：
+  - 用户态 Harness API，包装内部 `ReActAgent`，提供 workspace 上下文（AGENTS.md/MEMORY.md/KNOWLEDGE.md）、文件系统/沙箱抽象、memory flush/consolidation、compaction、transcript、skills、subagents、plan mode、MCP/tools.json。
+  - `HarnessAgent.builder()` 支持 `name/description/sysPrompt/model/toolkit/maxIters/generateOptions/modelExecutionConfig/toolExecutionConfig/stateStore/workspace` 等；`streamEvents(List<Msg>, RuntimeContext)` 委托 `ReActAgent`，支持 `AgentEvent` 事件流采集 Token 与最终结果。
+  - **默认开启项**（Phase 1 必须显式关闭）：默认 workspace `${user.dir}/.agentscope/workspace`、默认 `JsonFileAgentStateStore`（`~/.agentscope/state/<agentId>/`）、memory tools + flush/consolidation hooks、compaction、tool result eviction、transcript、workspace context/AGENTS.md 注入、at-path expansion、filesystem/shell/web 工具、subagents、tools.json、skills。
+  - **Phase 1 只读关闭项**：`.disableFilesystemTools()`、`.disableShellTool()`、`.disableWebTools()`、`.disableMemoryTools()`、`.disableMemoryHooks()`、`.disableCompaction()`、`.disableToolResultEviction()`、`.disableTranscript()`、`.disableWorkspaceContext()`、`.disableAtPathExpansion()`、`.disableSubagents()`、`.disableToolsConfig()`、`.disableDefaultWorkspaceSkills()`、`.disableDynamicSkills()`、`.skillsEnabled(false)`、`.enableAgentTracingLog(false)`；并传入每请求新建的 `InMemoryAgentStateStore`。注意 `disableSessionPersistence()` 自 2.0 起为 no-op（会话持久化由 `ReActAgent` 自身管理），不能依赖它阻止默认 `JsonFileAgentStateStore` 落盘。
+  - `HarnessAgent implements AutoCloseable`，每次分析请求构造/关闭，或使用只读 no-op 状态存储并验证无跨请求状态泄漏。
 - **状态存储**：`InMemoryAgentStateStore`、`JsonFileAgentStateStore`、`RedisAgentStateStore`（`agentscope-extensions-redis`）、`MysqlAgentStateStore`（`agentscope-extensions-mysql`）、`OssAgentStateStore`；`DistributedStore` 统一注入 state store / base store / snapshot / execution guard。
 - **工具**：`AgentTool` / `ToolBase`（`name`、`description`、JSON Schema 参数、`Mono<ToolResultBlock> callAsync`、`isReadOnly`、`isConcurrencySafe`、`checkPermissions`）或 `@Tool` 注解；`Toolkit` 支持 MCP。
 - **模型与 Token**：
@@ -231,7 +240,7 @@
 
 ### 3.3 Protobuf/gRPC 冲突评估（已核实，低风险）
 
-- `agentscope-core:2.0.5` POM 中 `protobuf-java:4.29.3` 为 `optional=true`，Maven 默认不会传递给 `apm-server-ai`；临时 POM（Boot 4.0.3 BOM + core + openai 扩展）`dependency:tree` 未出现 `protobuf-java`，也未改变 gRPC 1.58.0 / protobuf 3.24.4 版本。
+- `agentscope-core:2.0.5` POM 中 `protobuf-java:4.29.3` 为 `optional=true`，Maven 默认不会传递给 `apm-server-ai`；`agentscope-harness:2.0.5` POM 也不依赖 Protobuf。临时 POM（Boot 4.0.3 BOM + core + harness + openai 扩展）`dependency:tree` 未出现 `protobuf-java`，也未改变 gRPC 1.58.0 / protobuf 3.24.4 版本。
 - 因此**不需要**在 Phase 0 预留 gRPC/protoc 升级，也无需用 exclusion 处理 Protobuf。
 - 仅当后续启用依赖 Protobuf 的可选能力（例如某些 A2A 扩展、`agentscope-harness` 的可选组件）时，才需要重新检查依赖树；届时优先在 `apm-server-ai` 做排除/隔离，避免升级共享 `apm-protocol` 栈影响 Agent 的 Java 8 兼容。
 - 若出现无法隔离的依赖冲突，仍保留 sidecar（第六章）作为兜底，但当前无证据表明需要走该兜底。
@@ -258,9 +267,9 @@
 │        │      ├─ LegacyAiEngine（保留 LlmClient / AnalysisAgent）      │
 │        │      └─ AgentScopeEngine（Phase 1+，失败自动回退 Legacy）      │
 │        │                                                               │
-│        ├─ AgentScope core + extensions-model-openai（仅 Server 侧依赖） │
+│        ├─ AgentScope core + harness + extensions-model-openai（仅 Server 侧依赖） │
 │        │      ├─ OpenAIChatModel（显式注入 apiKey/model/参数）          │
-│        │      ├─ ReActAgent（Phase 2+ 按需 HarnessAgent）              │
+│        │      ├─ HarnessAgent（Phase 1 关闭 Harness 附加能力，只读工具）│
 │        │      └─ ReadOnly AgentTool 适配（复用 ReadOnlyTools/Storage）  │
 │        │                                                               │
 │        ├─ AiResultCache / AiTokenUsageService（现有语义保持不变）       │
@@ -281,6 +290,7 @@
 
 2. **只读工具与权限边界**
    - 将现有 `AnalysisTool`/`ReadOnlyTools` 包装为 AgentScope `AgentTool`/`ToolBase`：只暴露日志/链路/指标/数据库元数据等只读查询，不提供 shell、文件写入、Git 写操作。
+   - 使用 `HarnessAgent.builder().toolkit(toolkit)` 只注册 6 个只读 `AgentTool`；同时按 2.3 的关闭项禁用 Harness 内置 filesystem/shell/web/memory/skill/subagent/MCP(tools.json) 工具与 workspace context/plan mode，避免出现计划外的工具或额外 LLM 调用。
    - 保留现有上限：`maxSteps`、`maxToolCallsPerStep`、`maxToolResultChars`、`maxLogsPerRequest`、`maxDurationMs`；对参数和结果做截断与校验。
    - `stage=readonly` 只注册只读工具；修复提案仅在 `confirm-fix`/`auto-fix`/`autonomous` 且 `apm.fix.enabled=true` 时可用；`off` 时不创建 AgentScope 模型/Agent。
 
@@ -292,7 +302,7 @@
    - 超时：使用 `ExecutionConfig.builder().timeout(Duration.ofMillis(llm.timeoutMs))` 或模型/工具执行配置；外层 `CompletableFuture.get(maxDurationMs)` 硬超时，保证不无限阻塞。
 
 4. **Token 统计映射**
-   - 通过 `ReActAgent.streamEvents(...)` 消费事件流：`ModelCallEndEvent.getUsage()` 累加每次模型调用（多轮 ReAct 按实际调用次数累加 `calls`），`AgentResultEvent.getResult()` 取最终文本；若 `streamEvents` 在某模型/配置下不可用，则在 `Model` 包装层记录 `ChatResponse.getUsage()`。
+   - 通过 `HarnessAgent.streamEvents(...)`（内部委托 `ReActAgent.streamEvents`）消费事件流：`ModelCallEndEvent.getUsage()` 累加每次模型调用（多轮 ReAct 按实际调用次数累加 `calls`），`AgentResultEvent.getResult()` 取最终文本；若 `streamEvents` 在某模型/配置下不可用，则在 `Model` 包装层记录 `ChatResponse.getUsage()`。
    - 映射规则：
      - `promptTokens = sum(inputTokens)`
      - `completionTokens = sum(outputTokens)`
@@ -300,13 +310,19 @@
      - `cachedTokens = sum(cachedTokens)`（输入子集，不重复累加）
    - 当前 `TokenUsage` 仅有 `promptTokens/completionTokens/totalTokens/cachedTokens/calls`（`dto/TokenUsage.java`）；`reasoningTokens`/`cacheCreationTokens`/`toolUsePromptTokens` 若需统计，先决定是否扩展 DTO，避免改变现有前端/接口字段。
    - 调用 `AiTokenUsageService.record(type, model, usage, cacheHit, durationMs, target)`（`AiTokenUsageService.java:53`）保持 `/api/ai/token-stats`、`/api/ai/analyze`、`/api/ai/query`、修复提案现有结构与缓存命中 `TokenUsage.zero()` / `cacheHit=true` 语义不变。
-   - Phase 1 不启用 Harness 的 memory flush/consolidation/compaction；若 Phase 3+ 启用，额外 LLM 调用必须纳入统计或显式关闭。
+   - Phase 1 关闭 Harness 的 memory flush/consolidation/compaction hooks，因此不应产生未计入 `ModelCallEndEvent` 的额外 LLM 调用；若 Phase 2+ 启用，额外 LLM 调用必须纳入统计或显式关闭。
 
-5. **会话状态（Phase 2+）**
+5. **HarnessAgent 只读装配（Phase 1）**
+   - 每次分析请求新建只读 `Toolkit`（6 个 `ReadOnlyAgentTool`）、独立 `RuntimeContext`（唯一 `sessionId`）与 `HarnessAgent`，使用 `.stateStore(new InMemoryAgentStateStore())`，调用结束 `close()`；避免跨请求状态、workspace 文件、`~/.agentscope/state` 落盘。
+   - 显式关闭 filesystem/shell/web/memory/memory-hooks/compaction/tool-result-eviction/transcript/workspace-context/at-path-expansion/subagents/tools-config/skills；默认 workspace 指向非敏感空目录或仅占位，不启用 plan mode/sandbox/MCP。
+   - `HarnessAgent` 构建日志、`AgentTraceMiddleware` 与事件处理需检查不输出密钥、请求头、日志正文或工具完整参数；Phase 1 设置 `.enableAgentTracingLog(false)`。
+
+6. **会话状态（Phase 2+）**
    - Phase 1 无状态：每次分析独立 run，不引入长期记忆。
    - Phase 2 再决定 `RedisAgentStateStore`（复用项目已有 Redis 依赖/基础设施）或 `JsonFileAgentStateStore`；key 前缀 `apm:agentscope:`，严格按 `(userId, sessionId)` 隔离，禁止 GLOBAL 共享；注意 Redis 不可用时的降级。
+   - Phase 2 可按需开启 Harness 的 workspace/plan mode/skills/transcript 等能力，但每项需单独评审：只读边界、敏感数据脱敏、额外 LLM 调用 Token 统计、磁盘/状态清理策略。
 
-6. **修复流程（Phase 3）**
+7. **修复流程（Phase 3）**
    - `CodeAgentService` 继续负责修复提案；AgentScope 可作为代码检索/提案生成增强，产物仍为 `FixProposal`，由 `FixController` + `FixPipeline` 执行路径校验、补丁应用、编译门禁与推送。
    - 不在 AgentScope 中授予 Git 写权限、shell 沙箱默认关闭/仅用于 Phase 3 可选实验；遵守 `ai.autonomy.stage` 与 `fix.enabled` 条件。
 
@@ -314,10 +330,10 @@
 
 | 阶段 | 范围 | 主要工作 | 验收 |
 | --- | --- | --- | --- |
-| Phase 0（1–2 人日） | 技术验证 / 依赖 spike | 在 `apm-server-ai` 临时/分支加 AgentScope 依赖，核对 `dependency:tree`、Agent 模块依赖树不变、fat jar 体积与启动时间；验证 Boot BOM 下 Jackson 2.20.2 是否兼容（必要时覆盖 2.21.1 并回归 OpenSearch）；验证当前模型端点的原生 tool calling、流式、`usage` 字段与 `topP/topK/seed/extraBody/stop` 参数 | 明确依赖与版本结论；模型参数兼容性结论；jar 体积/许可证评估；默认行为保持 `apm.ai.engine=legacy` |
-| Phase 1（2–4 人日 + 回归 1–2） | 只读分析 | `AiEngine` 抽象、`AgentScopeEngine`、只读工具适配（复用 `ReadOnlyTools` 边界）、`ChatUsage`→`TokenUsage` 映射、缓存/Token 记录、失败回退、配置解析 | `/api/ai/analyze` 结构不变；Token 与 Legacy 统计口径一致或差异有说明；缓存命中 0 Token + `cacheHit=true`；禁用 AgentScope/超时/异常自动回退；`ai.autonomy.stage` 行为不变 |
-| Phase 2 | 对话查询 + 会话 | 接入查询工具与 `AgentStateStore`（Redis/JSON）；超时、步数、结果上限 | 多轮会话恢复、用户/会话隔离、缓存与 Token 不回归 |
-| Phase 3 | 修复 Agent | 提案生成/代码检索增强，仍由 `FixPipeline` 执行；可选沙箱 | 提案 schema 兼容、路径/编译门禁通过、阶段门禁生效、失败可回退 `CodeAgentService` |
+| Phase 0（1–2 人日） | 技术验证 / 依赖 spike | 在 `apm-server-ai` 临时/分支加 `agentscope-core` + `agentscope-harness` + `agentscope-extensions-model-openai`，核对 `dependency:tree`、Agent 模块依赖树不变、fat jar 体积与启动时间；验证 Boot BOM 下 Jackson 2.20.2 是否兼容（必要时覆盖 2.21.1 并回归 OpenSearch）；验证 `HarnessAgent` 只读关闭项无落盘/无额外工具/无额外 LLM 调用，以及当前模型端点的原生 tool calling、流式、`usage` 字段与 `topP/topK/seed/extraBody/stop` 参数 | 明确依赖与版本结论；Harness 只读装配结论；模型参数兼容性结论；jar 体积/许可证评估；默认行为保持 `apm.ai.engine=legacy` |
+| Phase 1（2–4 人日 + 回归 1–2） | 只读分析 | `AiEngine` 抽象、`AgentScopeEngine`、`HarnessAgent` 只读装配（显式关闭 Harness 附加能力）、只读工具适配（复用 `ReadOnlyTools` 边界）、`ChatUsage`→`TokenUsage` 映射、缓存/Token 记录、失败回退、配置解析 | `/api/ai/analyze` 结构不变；Token 与 Legacy 统计口径一致或差异有说明；缓存命中 0 Token + `cacheHit=true`；禁用 AgentScope/超时/异常自动回退；无 `.agentscope` 落盘与未计入 LLM 调用；`ai.autonomy.stage` 行为不变 |
+| Phase 2 | 对话查询 + 会话 | 接入查询工具与 Harness `AgentStateStore`（Redis/JSON）；按需启用 workspace/plan mode/skills 等 Harness 能力并纳入 Token/审计；超时、步数、结果上限 | 多轮会话恢复、用户/会话隔离、缓存与 Token 不回归 |
+| Phase 3 | 修复 Agent | HarnessAgent 提案生成/只读代码检索增强（可用 plan mode/只读 workspace），仍由 `FixPipeline` 执行；可选沙箱 | 提案 schema 兼容、路径/编译门禁通过、阶段门禁生效、失败可回退 `CodeAgentService` |
 | Phase 4 | 生产加固 | 分布式状态存储、Durable 长任务、OTel/可观测性、Token 统计持久化（可选） | 重启/多副本恢复、观测完善、运维手册更新 |
 
 ### 4.4 回滚与降级
@@ -344,9 +360,10 @@
 ### 待验证（引入 AgentScope 前/中）
 
 - [ ] AgentScope 依赖仅加入 `apm-server-ai` 后，Agent/`apm-common`/`apm-protocol`/demo-app 依赖树不受影响（仍 Java 8）。
-- [ ] `mvn dependency:tree` 检查：`agentscope-core:2.0.5` + `agentscope-extensions-model-openai:2.0.5` 加入 `apm-server-ai` 后默认依赖树无 `protobuf-java`（POM 中为 optional），Agent 依赖树不变。
+- [ ] `mvn dependency:tree` 检查：`agentscope-core:2.0.5` + `agentscope-harness:2.0.5` + `agentscope-extensions-model-openai:2.0.5` 加入 `apm-server-ai` 后默认依赖树无 `protobuf-java`（POM 中为 optional），Agent 依赖树不变；harness 仅新增自身 jar 或差异有说明。
 - [ ] 确认 Boot BOM 下 Jackson 2.20.2 可用于 AgentScope 2.0.5 运行期；若需覆盖到 2.21.1，回归 OpenSearch 默认存储读写/查询与 AgentScope，Server 业务 Jackson 3 接口不变。
-- [ ] `ReActAgent.streamEvents(...)` 可采集 `ModelCallEndEvent` 的 usage 与 `AgentResultEvent` 的最终结果；多轮调用 `TokenUsage.calls/totalTokens` 累加正确。
+- [ ] `HarnessAgent.streamEvents(...)` 可采集 `ModelCallEndEvent` 的 usage 与 `AgentResultEvent` 的最终结果；多轮调用 `TokenUsage.calls/totalTokens` 累加正确。
+- [ ] `HarnessAgent` 只读关闭项生效：仅 6 个只读工具、无 filesystem/shell/web/memory/skill/subagent 工具、无 workspace/`~/.agentscope` 落盘、无额外 LLM 调用；`close()` 正常释放。
 - [ ] SnakeYAML 2.6 / Reactor 3.8.3 / OpenSearch 2.10 / MyBatis-Plus 3.5.15 共同启动无 `NoSuchMethodError`/Bean 冲突。
 - [ ] 不使用 starter 的手动 Bean 方案启动冒烟；如用 `agentscope-spring-boot-starter:2.0.5` 与 Boot 4.0.3 做兼容验证（Bean 冲突/自动配置）。
 - [ ] 当前配置的 OpenAI 兼容端点/模型上的原生 tool calling、流式、`ChatUsage` 字段与 `topK/seed/extraBody/stop` 支持实测。
@@ -375,13 +392,13 @@
 ┌───────────────────────────────▼─────────────────────────────────────────────────┐
 │ apm-agentscope-runtime（新增独立模块，JDK 17，不继承 apm-parent/Server BOM）     │
 │  /internal/v1/analysis  /internal/v1/query  /internal/v1/fix/propose  /health    │
-│  ReActAgent（Phase 2+ 按需 HarnessAgent）+ OpenAIChatModel + UsageCollector     │
+│  HarnessAgent（Phase 1 关闭附加能力；Phase 2+ 按需开启）+ OpenAIChatModel + UsageCollector │
 │  工具执行回调 APM Server（sidecar 不持有数据库/Git 凭据）                        │
 └─────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 关键设计沿用前版：
-- 独立模块只依赖 `agentscope-core` + `agentscope-extensions-model-openai`，**不引 `agentscope-spring-boot-starter`**，避免 Boot 版本耦合；HTTP 服务用轻量实现。
+- 独立模块只依赖 `agentscope-core` + `agentscope-harness` + `agentscope-extensions-model-openai`，**不引 `agentscope-spring-boot-starter`**，避免 Boot 版本耦合；HTTP 服务用轻量实现。
 - sidecar 启动失败/超时/响应异常自动回退 Legacy。
 - 工具回调由 Server 校验内部 Token 与 runId、白名单、阶段权限和结果上限；shell/仓库写/存储凭据不下发到 sidecar。
 - 密钥由 Server 通过受保护内部接口传入，显式构造 `OpenAIChatModel`，不落盘/不进日志。
@@ -404,7 +421,7 @@
 
 - 当前仓库：`pom.xml`、`apm-server/pom.xml`、`apm-all-in-one/pom.xml`、`apm-agent/pom.xml`、各模块 `pom.xml`、`apm-server-core` 配置类、`apm-server-ai`、`apm-server-fix`、`apm-server-storage`、`application.yml`、`start-server.cmd`、`start-demo-app.cmd`。
 - 当前构建/运行验证记录（见本文件第五章“已完成（当前改造已验证）”及仓库 `README.md`、`AGENTS.md`）。
-- 2026-12-24 依赖初核：Maven Central `agentscope-core:2.0.5` POM（`protobuf-java`/`jedis`/`aliyun-sdk-oss`/`kubernetes-client` 为 optional）、`agentscope-extensions-model-openai:2.0.5` POM、临时 POM（Boot 4.0.3 BOM + 上述两依赖 + `spring-boot-starter-web`）的 `dependency:tree`；AgentScope 2.0.5 源码/jar 的 `OpenAIChatModel`/`GenerateOptions`/`ChatUsage`/`ReActAgent`/`AgentTool` 方法签名。
+- 2026-12-24 依赖初核：Maven Central `agentscope-core:2.0.5` POM（`protobuf-java`/`jedis`/`aliyun-sdk-oss`/`kubernetes-client` 为 optional）、`agentscope-harness:2.0.5` POM/源码/jar（`HarnessAgent` Builder、默认开启项与关闭开关、`disableSessionPersistence` no-op、默认 `JsonFileAgentStateStore`、包装 `ReActAgent.streamEvents`）、`agentscope-extensions-model-openai:2.0.5` POM、临时 POM（Boot 4.0.3 BOM + core + harness + openai 扩展 + `spring-boot-starter-web`）的 `dependency:tree`；AgentScope 2.0.5 源码/jar 的 `OpenAIChatModel`/`GenerateOptions`/`ChatUsage`/`ReActAgent`/`AgentTool` 方法签名。
 - Maven Central POM（AgentScope 2.0.5 相关事实沿用升级前核对）：
   - `org.springframework.boot:spring-boot-dependencies:4.0.3`（Spring Framework 7.0.5、Jackson 3.0.4、Jackson 2 BOM 2.20.2、Reactor 3.8.3、SLF4J 2.0.17、Logback 1.5.32、SnakeYAML 2.5、Tomcat 11.0.18、H2 2.4.240、MySQL 9.6.0、Jakarta Annotation 3.0.0）
   - `io.agentscope:agentscope-core:2.0.5`、`io.agentscope:agentscope-extensions-model-openai:2.0.5`、`io.agentscope:agentscope-spring-boot-starter:2.0.5`
