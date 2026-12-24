@@ -48,6 +48,19 @@ apm:
     #     module-mng: http://192.168.1.10:8563
   ai:
     enabled: true
+    # 分析引擎：legacy（默认，LlmClient + AnalysisAgent）/ agentscope（只读 HarnessAgent）
+    # 页面（system-config.json）与配置文件均可修改；保存后重启生效。
+    engine: legacy
+    # 仅 engine=agentscope 时生效；状态存储/沙箱只作为后端选择，不改变工具权限。
+    agentscope:
+      stateStore: memory          # memory（默认，无落盘）| json-file（本地文件）
+      stateStorePath: ./data/agentscope/state   # 仅 json-file 使用
+      redisHost: 127.0.0.1        # 仅 redis 使用（当前构建未启用 redis，运行时回退 memory）
+      redisPort: 6379
+      redisDatabase: 0
+      redisPassword: "${APM_AGENTSCOPE_REDIS_PASSWORD:}"  # 密钥，禁止提交真实值
+      sandbox: none               # none（默认）| docker（仅 filesystem/workspace 隔离）
+      sandboxImage: ubuntu:22.04  # 仅 docker 使用
     llm:
       endpoint: https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions
       # 密钥通过环境变量注入，禁止再提交到仓库

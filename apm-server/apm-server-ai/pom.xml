@@ -25,6 +25,11 @@
             <groupId>com.apm</groupId>
             <artifactId>storage-spi</artifactId>
         </dependency>
+        <dependency>
+            <groupId>com.apm</groupId>
+            <artifactId>apm-server-harness</artifactId>
+            <version>${project.version}</version>
+        </dependency>
 
         <!-- Spring Boot -->
         <dependency>

@@ -186,6 +186,70 @@
           </a-form>
         </a-card>
 
+        <a-card title="分析引擎与 Harness" :bordered="true" style="margin-bottom: 16px">
+          <template #title>
+            <span><i class="fas fa-microchip" style="margin-right: 8px; color: #4dd0e1"></i>分析引擎与 Harness</span>
+          </template>
+          <a-form layout="vertical" :model="config.ai">
+            <a-row :gutter="24">
+              <a-col :span="8">
+                <a-form-item label="分析引擎">
+                  <a-select v-model:value="config.ai.engine" style="width: 100%">
+                    <a-select-option value="legacy">legacy（现有 LlmClient + AnalysisAgent）</a-select-option>
+                    <a-select-option value="agentscope">agentscope（只读 HarnessAgent）</a-select-option>
+                  </a-select>
+                  <div class="field-hint">
+                    保存后重启生效；agentscope 初始化/调用失败时自动回退 legacy，不改变响应结构。
+                  </div>
+                </a-form-item>
+              </a-col>
+              <template v-if="config.ai.engine === 'agentscope'">
+                <a-col :span="8">
+                  <a-form-item label="状态存储">
+                    <a-select v-model:value="config.ai.agentscope.stateStore" style="width: 100%">
+                      <a-select-option value="memory">memory（默认，无落盘）</a-select-option>
+                      <a-select-option value="json-file">json-file（本地文件）</a-select-option>
+                    </a-select>
+                    <div class="field-hint">
+                      redis 因依赖体积/冲突未通过 Phase 0 决策门，当前版本不提供；配置文件中的 redis 会回退 memory。
+                    </div>
+                  </a-form-item>
+                </a-col>
+                <a-col :span="8">
+                  <a-form-item label="沙箱">
+                    <a-select v-model:value="config.ai.agentscope.sandbox" style="width: 100%">
+                      <a-select-option value="none">none（默认，不调用 Docker）</a-select-option>
+                      <a-select-option value="docker">docker（仅 filesystem/workspace 隔离）</a-select-option>
+                    </a-select>
+                    <div class="field-hint">沙箱不开放 shell、文件写或 Git 写权限。</div>
+                  </a-form-item>
+                </a-col>
+              </template>
+            </a-row>
+            <a-row v-if="config.ai.engine === 'agentscope'" :gutter="24">
+              <a-col v-if="config.ai.agentscope.stateStore === 'json-file'" :span="12">
+                <a-form-item label="状态存储目录 (stateStorePath)">
+                  <a-input v-model:value="config.ai.agentscope.stateStorePath" placeholder="./data/agentscope/state" />
+                  <div class="field-hint">仅 json-file 使用；不得指向源码目录或系统敏感目录，默认目录已加入 .gitignore。</div>
+                </a-form-item>
+              </a-col>
+              <a-col v-if="config.ai.agentscope.sandbox === 'docker'" :span="12">
+                <a-form-item label="Docker 镜像 (sandboxImage)">
+                  <a-input v-model:value="config.ai.agentscope.sandboxImage" placeholder="ubuntu:22.04" />
+                  <div class="field-hint">要求宿主机 docker CLI 可用；不可用时受控失败并回退 legacy。</div>
+                </a-form-item>
+              </a-col>
+            </a-row>
+            <a-alert v-if="config.ai.engine === 'agentscope'" type="info" show-icon style="margin-top: 4px">
+              <template #message>AgentScope 只读分析</template>
+              <template #description>
+                仅允许 6 个只读查询工具（日志/Trace/指标/拓扑/服务列表）；状态存储与沙箱只作为后端选择，
+                不会改变 ai.autonomy.stage 权限，也不会开放 shell、文件写或 Git 写。保存后重启生效。
+              </template>
+            </a-alert>
+          </a-form>
+        </a-card>
+
         <a-card title="代码仓库配置" :bordered="true" style="margin-bottom: 16px">
           <template #title>
             <span><i class="fab fa-git-alt" style="margin-right: 8px; color: #f05032"></i>代码仓库配置</span>
@@ -1051,6 +1115,7 @@ async function testConnection() {
 const config = reactive({
   ai: {
     enabled: true,
+    engine: 'legacy',
     endpoint: '',
     baseUrl: '',
     apiKey: '',
@@ -1065,6 +1130,16 @@ const config = reactive({
     stop: '',
     seed: null,
     extraBody: '',
+    agentscope: {
+      stateStore: 'memory',
+      stateStorePath: './data/agentscope/state',
+      redisHost: '127.0.0.1',
+      redisPort: 6379,
+      redisDatabase: 0,
+      redisPassword: '',
+      sandbox: 'none',
+      sandboxImage: 'ubuntu:22.04'
+    },
     cache: { enabled: true, maxEntries: 200, ttlMinutes: 30 },
     analysis: {
       maxLogsPerRequest: 50,
@@ -1130,7 +1205,10 @@ async function loadConfig() {
       const defaultAnalysis = config.ai.analysis
       const defaultAgent = config.ai.analysis.agent
       const defaultAutonomy = config.ai.autonomy
+      const defaultAgentscope = config.ai.agentscope
       Object.assign(config.ai, data.ai)
+      config.ai.engine = data.ai.engine || 'legacy'
+      config.ai.agentscope = { ...defaultAgentscope, ...(data.ai.agentscope || {}) }
       config.ai.cache = { ...defaultCache, ...(data.ai.cache || {}) }
       config.ai.analysis = { ...defaultAnalysis, ...(data.ai.analysis || {}) }
       config.ai.analysis.agent = { ...defaultAgent, ...((data.ai.analysis || {}).agent || {}) }

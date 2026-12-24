@@ -1,12 +1,20 @@
 package com.apm.server.ai;
 
+import com.apm.server.agentscope.AgentScopeAutoConfiguration;
+import com.apm.server.agentscope.AgentScopeHarnessFactory;
+import com.apm.server.agentscope.AgentScopeModelFactory;
+import com.apm.server.agentscope.AgentScopeProperties;
+import com.apm.server.agentscope.AgentScopeSandboxFactory;
+import com.apm.server.agentscope.AgentScopeStateStoreFactory;
 import com.apm.server.ai.agent.AnalysisAgent;
+import com.apm.server.ai.agentscope.AgentScopeAnalysisEngine;
 import com.apm.server.storage.spi.JvmMetricStorage;
 import com.apm.server.storage.spi.LogStorage;
 import com.apm.server.storage.spi.TraceStorage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.AutoConfigureAfter;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 
@@ -15,6 +23,7 @@ import org.springframework.context.annotation.Bean;
  * Only activates when apm.ai.enabled=true.
  */
 @AutoConfiguration
+@AutoConfigureAfter(AgentScopeAutoConfiguration.class)
 @ConditionalOnProperty(prefix = "apm.ai", name = "enabled", havingValue = "true")
 public class AiConfig {
 
@@ -48,13 +57,41 @@ public class AiConfig {
     }
 
     @Bean
-    public LogAnalyzer logAnalyzer(LogStorage logStorage, LlmClient llmClient,
+    public LogAnalyzer logAnalyzer(LogStorage logStorage,
                                     AiProperties props, AiResultCache cache,
-                                    AnalysisAgent analysisAgent, AiTokenUsageService tokenUsageService) {
-        log.info("[AI] Initializing LogAnalyzer (maxLogsPerRequest={}, windowMs={}, agentEnabled={})",
+                                    RoutingAnalysisEngine analysisEngine,
+                                    AiTokenUsageService tokenUsageService) {
+        log.info("[AI] Initializing LogAnalyzer (maxLogsPerRequest={}, windowMs={}, agentEnabled={}, engine={})",
                 props.getAnalysis().getMaxLogsPerRequest(), props.getAnalysis().getWindowMs(),
-                props.getAnalysis().getAgent().isEnabled());
-        return new LogAnalyzer(logStorage, llmClient, props, cache, analysisAgent, tokenUsageService);
+                props.getAnalysis().getAgent().isEnabled(), RoutingAnalysisEngine.normalizeEngine(props.getEngine()));
+        return new LogAnalyzer(logStorage, props, cache, analysisEngine, tokenUsageService);
+    }
+
+    @Bean
+    public LegacyAnalysisEngine legacyAnalysisEngine(LlmClient llmClient, AiProperties props,
+                                                     AnalysisAgent analysisAgent) {
+        return new LegacyAnalysisEngine(llmClient, props, analysisAgent);
+    }
+
+    @Bean
+    public AgentScopeAnalysisEngine agentScopeAnalysisEngine(AiProperties props,
+                                                             AgentScopeProperties agentScopeProperties,
+                                                             LogStorage logStorage,
+                                                             TraceStorage traceStorage,
+                                                             JvmMetricStorage metricStorage,
+                                                             AgentScopeHarnessFactory harnessFactory,
+                                                             AgentScopeModelFactory modelFactory,
+                                                             AgentScopeStateStoreFactory stateStoreFactory,
+                                                             AgentScopeSandboxFactory sandboxFactory) {
+        return new AgentScopeAnalysisEngine(props, agentScopeProperties, logStorage, traceStorage,
+                metricStorage, harnessFactory, modelFactory, stateStoreFactory, sandboxFactory);
+    }
+
+    @Bean
+    public RoutingAnalysisEngine routingAnalysisEngine(AiProperties props,
+                                                       LegacyAnalysisEngine legacyAnalysisEngine,
+                                                       AgentScopeAnalysisEngine agentScopeAnalysisEngine) {
+        return new RoutingAnalysisEngine(props, legacyAnalysisEngine, agentScopeAnalysisEngine);
     }
 
     @Bean

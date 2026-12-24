@@ -35,6 +35,7 @@
 2. Server: `mvn -q -pl apm-all-in-one -am clean package -DskipTests`（`JAVA_HOME` 用 JDK 17，按 `D:\jdk17`）
 3. Agent: `mvn -q -pl apm-agent/apm-agent-all -am clean package -DskipTests`（`JAVA_HOME` 用 JDK 8，按 `D:\jdk`）
 4. 重启 server / demo-app 后生成测试数据并验证。
+5. AgentScope 依赖只位于共享模块 `apm-server/apm-server-harness`（JDK 17）；`apm-server-ai`/`apm-server-fix` 通过它复用模型/Harness 工厂，禁止把 AgentScope 依赖加入根 POM 或 Java 8 模块。`apm.ai.engine` 默认 `legacy`，切到 `agentscope` 后需重启验证（详见 `docs/agentscope-java-integration-design.md` 4.5）。
 
 ## 敏感信息与提交约定
 

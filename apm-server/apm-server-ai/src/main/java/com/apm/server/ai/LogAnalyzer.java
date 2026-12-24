@@ -1,13 +1,10 @@
 package com.apm.server.ai;
 
 import com.apm.common.model.LogDTO;
-import com.apm.server.ai.agent.AnalysisAgent;
 import com.apm.server.ai.dto.AiAnalysisRequest;
 import com.apm.server.ai.dto.AiAnalysisResponse;
 import com.apm.server.ai.dto.TokenUsage;
-import com.apm.server.ai.prompt.PromptTemplates;
 import com.apm.server.storage.spi.LogStorage;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -24,21 +21,19 @@ public class LogAnalyzer {
     private static final Logger log = LoggerFactory.getLogger(LogAnalyzer.class);
 
     private final LogStorage logStorage;
-    private final LlmClient llmClient;
     private final AiProperties props;
     private final AiResultCache cache;
-    private final AnalysisAgent analysisAgent;
+    private final AnalysisEngine analysisEngine;
     private final AiTokenUsageService tokenUsageService;
     private final ObjectMapper mapper;
 
-    public LogAnalyzer(LogStorage logStorage, LlmClient llmClient, AiProperties props,
-                       AiResultCache cache, AnalysisAgent analysisAgent,
+    public LogAnalyzer(LogStorage logStorage, AiProperties props,
+                       AiResultCache cache, AnalysisEngine analysisEngine,
                        AiTokenUsageService tokenUsageService) {
         this.logStorage = logStorage;
-        this.llmClient = llmClient;
         this.props = props;
         this.cache = cache;
-        this.analysisAgent = analysisAgent;
+        this.analysisEngine = analysisEngine;
         this.tokenUsageService = tokenUsageService;
         this.mapper = new ObjectMapper();
     }
@@ -119,20 +114,9 @@ public class LogAnalyzer {
         // 3. Format logs for LLM
         String logsBlock = formatLogsForLlm(errorLogs);
 
-        // 4. Analyze: bounded read-only agent when enabled, otherwise legacy single-shot call
-        AiProperties.Agent agentCfg = props.getAnalysis().getAgent();
-        AiAnalysisResponse response;
-        if (agentCfg != null && agentCfg.isEnabled() && analysisAgent != null) {
-            try {
-                response = analysisAgent.analyze(request, errorLogs, clusters, logsBlock, start, end);
-            } catch (Exception e) {
-                log.warn("[AI] Read-only analysis agent failed, falling back to single-shot analysis: {}",
-                        e.getMessage());
-                response = analyzeSingleShot(request, errorLogs, clusters, logsBlock);
-            }
-        } else {
-            response = analyzeSingleShot(request, errorLogs, clusters, logsBlock);
-        }
+        // 4. Analyze via configured engine (legacy or AgentScope, with controlled fallback)
+        AiAnalysisResponse response = analysisEngine.analyze(
+                request, errorLogs, clusters, logsBlock, start, end);
 
         response.setTotalErrors(errorLogs.size());
         response.setErrorClusters(clusters);
@@ -152,33 +136,6 @@ public class LogAnalyzer {
             }
         }
 
-        return response;
-    }
-
-    /**
-     * Legacy single-shot analysis path (apm.ai.analysis.agent.enabled=false, or direct fallback).
-     */
-    private AiAnalysisResponse analyzeSingleShot(AiAnalysisRequest request, List<LogDTO> errorLogs,
-                                                 List<AiAnalysisResponse.ErrorCluster> clusters,
-                                                 String logsBlock) {
-        String systemPrompt = PromptTemplates.LOG_ANALYSIS.systemPrompt();
-        String userMessage = PromptTemplates.LOG_ANALYSIS.formatUserMessage(
-                request.getService() != null ? request.getService() : "unknown",
-                (long) errorLogs.size(),
-                logsBlock);
-
-        LlmClient.ChatResult result = llmClient.chatWithUsage(systemPrompt, userMessage);
-        String llmResponse = result.getContent();
-        AiAnalysisResponse response = parseResponse(llmResponse);
-        response.setTokenUsage(result.getUsage());
-        response.setTotalErrors(errorLogs.size());
-        response.setModel(props.getLlm().getModel());
-        response.setErrorClusters(clusters);
-        response.setRawResponse(llmResponse);
-        response.setEvidence(Collections.emptyList());
-        response.setSteps(Collections.emptyList());
-        response.setToolCallCount(0);
-        response.setAgentUsed(false);
         return response;
     }
 
@@ -252,51 +209,5 @@ public class LogAnalyzer {
             sb.append("... and ").append(logs.size() - count).append(" more logs\n");
         }
         return sb.toString();
-    }
-
-    /**
-     * Parse LLM JSON response, extracting rootCause and suggestions.
-     */
-    private AiAnalysisResponse parseResponse(String llmResponse) {
-        AiAnalysisResponse resp = new AiAnalysisResponse();
-        resp.setRawResponse(llmResponse);
-        resp.setModel(props.getLlm().getModel());
-
-        try {
-            // Try to extract JSON from response (may be wrapped in markdown code fences)
-            String json = llmResponse.trim();
-            if (json.startsWith("```")) {
-                json = json.replaceAll("^```(?:json)?\\s*", "").replaceAll("```\\s*$", "");
-            }
-            JsonNode root = mapper.readTree(json);
-
-            if (root.has("rootCause")) {
-                resp.setRootCause(root.get("rootCause").asText());
-            }
-            if (root.has("suggestions")) {
-                List<String> suggestions = new ArrayList<>();
-                for (JsonNode s : root.get("suggestions")) {
-                    suggestions.add(s.asText());
-                }
-                resp.setSuggestions(suggestions);
-            }
-            if (root.has("errorClusters")) {
-                List<AiAnalysisResponse.ErrorCluster> clusters = new ArrayList<>();
-                for (JsonNode c : root.get("errorClusters")) {
-                    AiAnalysisResponse.ErrorCluster ec = new AiAnalysisResponse.ErrorCluster();
-                    if (c.has("pattern")) ec.setMessage(c.get("pattern").asText());
-                    if (c.has("count")) ec.setCount(c.get("count").asInt());
-                    if (c.has("example")) ec.setMessage(c.get("example").asText());
-                    clusters.add(ec);
-                }
-                resp.setErrorClusters(clusters);
-            }
-        } catch (Exception e) {
-            log.warn("[AI] Failed to parse LLM JSON response, returning raw text: {}", e.getMessage());
-            resp.setRootCause(llmResponse);
-            resp.setSuggestions(Collections.singletonList("Please review the raw AI response for details."));
-        }
-
-        return resp;
     }
 }

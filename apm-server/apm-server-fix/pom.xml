@@ -29,6 +29,11 @@
             <groupId>com.apm</groupId>
             <artifactId>apm-server-ai</artifactId>
         </dependency>
+        <dependency>
+            <groupId>com.apm</groupId>
+            <artifactId>apm-server-harness</artifactId>
+            <version>${project.version}</version>
+        </dependency>
 
         <!-- Spring Boot -->
         <dependency>

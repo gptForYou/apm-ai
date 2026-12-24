@@ -50,8 +50,9 @@ apm-ai 是一个轻量级分布式链路追踪与 APM 系统（含 AI 日志分�
 | `apm-agent/apm-agent-plugins` | 插件：`plugin-springmvc`、`plugin-service`、`plugin-jdbc`、`plugin-mysql`、`plugin-oracle`、`plugin-beetlsql`、`plugin-redis`、`plugin-httpclient`、`plugin-log4j2`、`plugin-jvm-metrics` |
 | `apm-agent/apm-agent-all` | Agent 聚合产物（shade 打包，含 ByteBuddy / gRPC 等依赖） |
 | `apm-server/apm-server-core` | Spring Boot 服务端核心：gRPC 接收、拓扑分析、查询 API、系统配置、诊断、Web UI 静态资源 |
-| `apm-server/apm-server-ai` | AI 分析：LLM 客户端、只读 AnalysisAgent、对话查询、缓存与 Token 统计 |
-| `apm-server/apm-server-fix` | AI 修复提案、Git 操作、编译门禁与推送流水线 |
+| `apm-server/apm-server-harness` | 共享 AgentScope/Harness 模块（JDK 17）：`agentscope-core` + `agentscope-harness` + OpenAI 模型扩展的唯一依赖落点，提供模型/状态存储/沙箱工厂与只读 Harness 装配，供 AI 与修复模块共用 |
+| `apm-server/apm-server-ai` | AI 分析：LLM 客户端、只读 AnalysisAgent/AgentScope 引擎、对话查询、缓存与 Token 统计 |
+| `apm-server/apm-server-fix` | AI 修复提案、Git 操作、编译门禁与推送流水线（复用共享 Harness 模块，执行仍由 FixPipeline 负责） |
 | `apm-server/apm-server-storage` | 存储 SPI（MyBatis-Plus Boot4）及 `storage-h2` / `storage-mysql` / `storage-opensearch` 实现 |
 | `apm-server/apm-server-ui` | 前端源码（Vue 3 + Vite + ECharts），构建产物拷入 server-core 静态目录 |
 | `apm-all-in-one` | 可执行聚合 jar（包含 Server 与 OpenSearch 存储模块），开发模式一键启动 |
@@ -191,6 +192,7 @@ apm.report_interval_ms=1000
 | 环境变量 | 用途 |
 | --- | --- |
 | `DASHSCOPE_API_KEY` | 对应 `apm.ai.llm.apiKey`（默认百炼模型密钥） |
+| `APM_AGENTSCOPE_REDIS_PASSWORD` | 对应 `apm.ai.agentscope.redisPassword`（仅 Phase 2 评估 Redis 状态存储时使用，当前版本不启用） |
 | `APM_FIX_GIT_TOKEN` | 对应 `apm.fix.git.token`（Git 仓库 Personal Access Token） |
 | `APM_FIX_REPO_URL` | 对应 `apm.fix.git.repo-url` |
 | `OPENSEARCH_URIS` | OpenSearch 地址列表，逗号分隔 |
@@ -200,6 +202,20 @@ apm.report_interval_ms=1000
 
 - `application.yml` 中不再包含真实密钥，敏感项默认均为 `${ENV_VAR:}` 占位。
 - `.gitignore` 已忽略 `system-config.json`、`*.secrets.json`、`*.secrets.key`、`*.log`、`apm-logs.sql` 等本地运行数据；**请勿将任何密钥、令牌、数据库口令提交到 Git**。若密钥曾出现在提交历史或公开渠道，应立即轮换/作废，而不能只依赖历史重写。
+
+### 分析引擎与 AgentScope
+
+`apm.ai.engine` 选择只读分析实现，默认 `legacy`（现有 `LlmClient` + `AnalysisAgent`），可选 `agentscope`（共享模块 `apm-server-harness` 的 `HarnessAgent` 只读分析；初始化/调用失败自动回退 legacy）。该配置与 `apm.ai.agentscope.*` 均支持系统设置页（下拉选择，保存到 `system-config.json`）与配置文件（`application.yml` / 直接编辑 `system-config.json`；系统属性/环境变量优先），**保存后重启生效**：
+
+| 配置项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `apm.ai.engine` | `legacy` | `legacy` / `agentscope`；非法值回退 `legacy` |
+| `apm.ai.agentscope.state-store` | `memory` | `memory`（无落盘）/ `json-file`（写 `state-store-path`）；`redis` 当前版本不启用，配置值回退 `memory` |
+| `apm.ai.agentscope.state-store-path` | `./data/agentscope/state` | 仅 `json-file` 使用；不得指向源码/系统敏感目录，默认目录已加入 `.gitignore` |
+| `apm.ai.agentscope.sandbox` | `none` | `none` / `docker`；沙箱仅作为 filesystem/workspace 隔离后端，不开放 shell/文件写/Git 写 |
+| `apm.ai.agentscope.sandbox-image` | `ubuntu:22.04` | 仅 `docker` 使用，需宿主机 Docker CLI 可用；不可用时回退 legacy |
+
+`agentscope` 引擎仅注册 6 个只读工具（日志/Trace/慢链路/指标/拓扑/服务列表），仍受 `ai.autonomy.stage` 门禁约束；默认 `memory` + `none` 不落盘、不调用 Docker。详细设计与 Phase 0/1 验证记录见 `docs/agentscope-java-integration-design.md`。
 
 ### AI 自动化阶段
 
@@ -278,7 +294,7 @@ npm run build    # 构建产物拷贝至 apm-server-core/src/main/resources/stat
 
 ## 文档索引
 
-- `docs/agentscope-java-integration-design.md`：AgentScope Java 集成评估、方案 C 技术栈升级实施后的复评与验证记录
+- `docs/agentscope-java-integration-design.md`：AgentScope Java 集成评估、共享 `apm-server-harness` 设计、Phase 0/1 验证记录与回滚策略
 - `docs/agentscope-java-integration-plan.md`：apm-ai 引入 AgentScope Java 2.0.5 的分阶段实施计划（Phase 0 依赖与 HarnessAgent 只读装配验证 → Phase 1 只读分析 → Phase 2 会话状态 → Phase 3 修复提案 → Phase 4 生产加固）
 - `Java日志AI分析_调研与APM规划.md`：AI 日志分析调研与 APM 规划
 - `AGENTS.md`：开发约定、端口/脚本与构建回归步骤

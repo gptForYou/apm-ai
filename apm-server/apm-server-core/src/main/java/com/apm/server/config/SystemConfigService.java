@@ -33,6 +33,7 @@ public class SystemConfigService {
     private static final Logger logger = LoggerFactory.getLogger(SystemConfigService.class);
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final String SECRET_AI_API_KEY = "ai.apiKey";
+    private static final String SECRET_AI_AGENTSCOPE_REDIS_PASSWORD = "ai.agentscope.redisPassword";
     private static final String SECRET_FIX_TOKEN = "fix.token";
 
     private final Environment environment;
@@ -72,6 +73,24 @@ public class SystemConfigService {
     private String aiExtraBody;
     @Value("${apm.ai.enabled:true}")
     private boolean aiEnabled;
+    @Value("${apm.ai.engine:legacy}")
+    private String aiEngine;
+    @Value("${apm.ai.agentscope.stateStore:memory}")
+    private String aiAgentscopeStateStore;
+    @Value("${apm.ai.agentscope.stateStorePath:./data/agentscope/state}")
+    private String aiAgentscopeStateStorePath;
+    @Value("${apm.ai.agentscope.redisHost:127.0.0.1}")
+    private String aiAgentscopeRedisHost;
+    @Value("${apm.ai.agentscope.redisPort:6379}")
+    private int aiAgentscopeRedisPort;
+    @Value("${apm.ai.agentscope.redisDatabase:0}")
+    private int aiAgentscopeRedisDatabase;
+    @Value("${apm.ai.agentscope.redisPassword:}")
+    private String aiAgentscopeRedisPassword;
+    @Value("${apm.ai.agentscope.sandbox:none}")
+    private String aiAgentscopeSandbox;
+    @Value("${apm.ai.agentscope.sandboxImage:ubuntu:22.04}")
+    private String aiAgentscopeSandboxImage;
     @Value("${apm.ai.cache.enabled:true}")
     private boolean aiCacheEnabled;
     @Value("${apm.ai.cache.maxEntries:200}")
@@ -164,6 +183,8 @@ public class SystemConfigService {
             added |= ensureSection("fix", this::buildFixSection);
             added |= ensureAiAutonomy();
             added |= ensureAiLlmFields();
+            added |= ensureAiEngineField();
+            added |= ensureAiAgentscopeFields();
             boolean synced = normalizeExistingAi();
             if (changed || added || synced) {
                 saveToFile();
@@ -183,6 +204,7 @@ public class SystemConfigService {
     private Map<String, Object> buildAiSection() {
         Map<String, Object> ai = new LinkedHashMap<>();
         ai.put("enabled", aiEnabled);
+        ai.put("engine", normalizeEngine(aiEngine));
         ai.put("endpoint", aiEndpoint);
         // 密钥不落盘复制环境变量值，保留空串；GET 时会显示环境变量对应的脱敏值
         ai.put("apiKey", "");
@@ -197,6 +219,16 @@ public class SystemConfigService {
         ai.put("stop", aiStop == null ? "" : aiStop);
         ai.put("seed", aiSeed);
         ai.put("extraBody", aiExtraBody == null ? "" : aiExtraBody);
+        Map<String, Object> aiAgentscope = new LinkedHashMap<>();
+        aiAgentscope.put("stateStore", normalizeAgentscopeStateStore(aiAgentscopeStateStore));
+        aiAgentscope.put("stateStorePath", normalizeStateStorePath(aiAgentscopeStateStorePath));
+        aiAgentscope.put("redisHost", normalizeRedisHost(aiAgentscopeRedisHost));
+        aiAgentscope.put("redisPort", normalizePort(aiAgentscopeRedisPort, 6379));
+        aiAgentscope.put("redisDatabase", Math.max(0, aiAgentscopeRedisDatabase));
+        aiAgentscope.put("redisPassword", "");
+        aiAgentscope.put("sandbox", normalizeAgentscopeSandbox(aiAgentscopeSandbox));
+        aiAgentscope.put("sandboxImage", normalizeSandboxImage(aiAgentscopeSandboxImage));
+        ai.put("agentscope", aiAgentscope);
         Map<String, Object> aiCache = new LinkedHashMap<>();
         aiCache.put("enabled", aiCacheEnabled);
         aiCache.put("maxEntries", aiCacheMaxEntries);
@@ -319,6 +351,134 @@ public class SystemConfigService {
         return false;
     }
 
+    /**
+     * 兼容旧配置文件：补齐 ai.engine 字段。
+     */
+    @SuppressWarnings("unchecked")
+    private boolean ensureAiEngineField() {
+        Object aiObj = config.get("ai");
+        if (!(aiObj instanceof Map)) {
+            return false;
+        }
+        Map<String, Object> ai = (Map<String, Object>) aiObj;
+        if (ai.containsKey("engine")) {
+            return false;
+        }
+        ai.put("engine", normalizeEngine(aiEngine));
+        logger.info("[SystemConfig] Added missing field 'ai.engine'");
+        return true;
+    }
+
+    /**
+     * 兼容旧配置文件：补齐 ai.agentscope 及其子字段。
+     */
+    @SuppressWarnings("unchecked")
+    private boolean ensureAiAgentscopeFields() {
+        Object aiObj = config.get("ai");
+        if (!(aiObj instanceof Map)) {
+            return false;
+        }
+        Map<String, Object> ai = (Map<String, Object>) aiObj;
+        Object ascObj = ai.get("agentscope");
+        if (!(ascObj instanceof Map)) {
+            Map<String, Object> asc = new LinkedHashMap<>();
+            asc.put("stateStore", normalizeAgentscopeStateStore(aiAgentscopeStateStore));
+            asc.put("stateStorePath", normalizeStateStorePath(aiAgentscopeStateStorePath));
+            asc.put("redisHost", normalizeRedisHost(aiAgentscopeRedisHost));
+            asc.put("redisPort", normalizePort(aiAgentscopeRedisPort, 6379));
+            asc.put("redisDatabase", Math.max(0, aiAgentscopeRedisDatabase));
+            asc.put("redisPassword", "");
+            asc.put("sandbox", normalizeAgentscopeSandbox(aiAgentscopeSandbox));
+            asc.put("sandboxImage", normalizeSandboxImage(aiAgentscopeSandboxImage));
+            ai.put("agentscope", asc);
+            logger.info("[SystemConfig] Added missing section 'ai.agentscope'");
+            return true;
+        }
+        Map<String, Object> asc = (Map<String, Object>) ascObj;
+        boolean added = false;
+        added |= putIfAbsent(asc, "stateStore", normalizeAgentscopeStateStore(aiAgentscopeStateStore));
+        added |= putIfAbsent(asc, "stateStorePath", normalizeStateStorePath(aiAgentscopeStateStorePath));
+        added |= putIfAbsent(asc, "redisHost", normalizeRedisHost(aiAgentscopeRedisHost));
+        added |= putIfAbsent(asc, "redisPort", normalizePort(aiAgentscopeRedisPort, 6379));
+        added |= putIfAbsent(asc, "redisDatabase", Math.max(0, aiAgentscopeRedisDatabase));
+        added |= putIfAbsent(asc, "redisPassword", "");
+        added |= putIfAbsent(asc, "sandbox", normalizeAgentscopeSandbox(aiAgentscopeSandbox));
+        added |= putIfAbsent(asc, "sandboxImage", normalizeSandboxImage(aiAgentscopeSandboxImage));
+        if (added) {
+            logger.info("[SystemConfig] Added missing ai.agentscope fields");
+        }
+        return added;
+    }
+
+    private String normalizeEngine(String raw) {
+        String value = raw == null ? "" : raw.trim().toLowerCase();
+        if ("legacy".equals(value) || "agentscope".equals(value)) {
+            return value;
+        }
+        if (!value.isEmpty()) {
+            logger.warn("[SystemConfig] Invalid ai.engine '{}', falling back to legacy", value);
+        }
+        return "legacy";
+    }
+
+    /**
+     * 当前构建未引入 agentscope-extensions-redis，redis 选项归一化为 memory 并告警。
+     */
+    private String normalizeAgentscopeStateStore(String raw) {
+        String value = raw == null ? "" : raw.trim().toLowerCase();
+        if ("memory".equals(value) || "json-file".equals(value)) {
+            return value;
+        }
+        if ("redis".equals(value)) {
+            logger.warn("[SystemConfig] ai.agentscope.stateStore=redis is not enabled in this build; "
+                    + "falling back to memory");
+            return "memory";
+        }
+        if (!value.isEmpty()) {
+            logger.warn("[SystemConfig] Invalid ai.agentscope.stateStore '{}', falling back to memory", value);
+        }
+        return "memory";
+    }
+
+    private String normalizeAgentscopeSandbox(String raw) {
+        String value = raw == null ? "" : raw.trim().toLowerCase();
+        if ("none".equals(value) || "docker".equals(value)) {
+            return value;
+        }
+        if (!value.isEmpty()) {
+            logger.warn("[SystemConfig] Invalid ai.agentscope.sandbox '{}', falling back to none", value);
+        }
+        return "none";
+    }
+
+    private String normalizeStateStorePath(String raw) {
+        String value = raw == null ? "" : raw.trim();
+        if (value.isEmpty()) {
+            return "./data/agentscope/state";
+        }
+        String normalized = value.replace('\\', '/').toLowerCase();
+        if (normalized.endsWith("/src") || normalized.contains("/src/main") || normalized.contains("/src/test")) {
+            logger.warn("[SystemConfig] ai.agentscope.stateStorePath must not be inside source directories; "
+                    + "falling back to ./data/agentscope/state");
+            return "./data/agentscope/state";
+        }
+        return value;
+    }
+
+    private String normalizeRedisHost(String raw) {
+        String value = raw == null ? "" : raw.trim();
+        return value.isEmpty() ? "127.0.0.1" : value;
+    }
+
+    private int normalizePort(int value, int fallback) {
+        return value >= 1 && value <= 65535 ? value : fallback;
+    }
+
+    private String normalizeSandboxImage(String raw) {
+        String value = raw == null ? "" : raw.trim();
+        return value.isEmpty() ? "ubuntu:22.04" : value;
+    }
+
     private String normalizeStage(String stage) {
         if (stage == null) {
             return "readonly";
@@ -405,6 +565,78 @@ public class SystemConfigService {
         Map<String, Object> ai = (Map<String, Object>) aiObj;
         boolean changed = normalizeAutonomy(ai);
         changed |= syncFixEnabledFromStage();
+        changed |= normalizeAiEngine(ai);
+        changed |= normalizeAgentscope(ai);
+        return changed;
+    }
+
+    @SuppressWarnings("unchecked")
+    private boolean normalizeAiEngine(Map<String, Object> aiSection) {
+        String normalized = normalizeEngine(aiSection.get("engine") == null
+                ? null : String.valueOf(aiSection.get("engine")));
+        boolean changed = !normalized.equals(aiSection.get("engine"));
+        aiSection.put("engine", normalized);
+        return changed;
+    }
+
+    @SuppressWarnings("unchecked")
+    private boolean normalizeAgentscope(Map<String, Object> aiSection) {
+        Object ascObj = aiSection.get("agentscope");
+        if (!(ascObj instanceof Map)) {
+            Map<String, Object> asc = new LinkedHashMap<>();
+            asc.put("stateStore", normalizeAgentscopeStateStore(aiAgentscopeStateStore));
+            asc.put("stateStorePath", normalizeStateStorePath(aiAgentscopeStateStorePath));
+            asc.put("redisHost", normalizeRedisHost(aiAgentscopeRedisHost));
+            asc.put("redisPort", normalizePort(aiAgentscopeRedisPort, 6379));
+            asc.put("redisDatabase", Math.max(0, aiAgentscopeRedisDatabase));
+            asc.put("redisPassword", "");
+            asc.put("sandbox", normalizeAgentscopeSandbox(aiAgentscopeSandbox));
+            asc.put("sandboxImage", normalizeSandboxImage(aiAgentscopeSandboxImage));
+            aiSection.put("agentscope", asc);
+            return true;
+        }
+        Map<String, Object> asc = (Map<String, Object>) ascObj;
+        boolean changed = false;
+        String stateStore = normalizeAgentscopeStateStore(asc.get("stateStore") == null
+                ? null : String.valueOf(asc.get("stateStore")));
+        if (!stateStore.equals(asc.get("stateStore"))) {
+            asc.put("stateStore", stateStore);
+            changed = true;
+        }
+        String path = normalizeStateStorePath(asc.get("stateStorePath") == null
+                ? null : String.valueOf(asc.get("stateStorePath")));
+        if (!path.equals(asc.get("stateStorePath"))) {
+            asc.put("stateStorePath", path);
+            changed = true;
+        }
+        String host = normalizeRedisHost(asc.get("redisHost") == null
+                ? null : String.valueOf(asc.get("redisHost")));
+        if (!host.equals(asc.get("redisHost"))) {
+            asc.put("redisHost", host);
+            changed = true;
+        }
+        int port = normalizePort(asInt(asc.get("redisPort"), 6379), 6379);
+        if (!Integer.valueOf(port).equals(asc.get("redisPort"))) {
+            asc.put("redisPort", port);
+            changed = true;
+        }
+        int database = Math.max(0, asInt(asc.get("redisDatabase"), 0));
+        if (!Integer.valueOf(database).equals(asc.get("redisDatabase"))) {
+            asc.put("redisDatabase", database);
+            changed = true;
+        }
+        String sandbox = normalizeAgentscopeSandbox(asc.get("sandbox") == null
+                ? null : String.valueOf(asc.get("sandbox")));
+        if (!sandbox.equals(asc.get("sandbox"))) {
+            asc.put("sandbox", sandbox);
+            changed = true;
+        }
+        String image = normalizeSandboxImage(asc.get("sandboxImage") == null
+                ? null : String.valueOf(asc.get("sandboxImage")));
+        if (!image.equals(asc.get("sandboxImage"))) {
+            asc.put("sandboxImage", image);
+            changed = true;
+        }
         return changed;
     }
 
@@ -528,6 +760,8 @@ public class SystemConfigService {
         if ("ai".equals(section)) {
             normalizeAutonomy(merged);
             normalizeLlmParams(merged);
+            normalizeAiEngine(merged);
+            normalizeAgentscope(merged);
         }
         config.put(section, merged);
         syncFixEnabledFromStage();
@@ -552,6 +786,8 @@ public class SystemConfigService {
                 if ("ai".equals(section)) {
                     normalizeAutonomy(merged);
                     normalizeLlmParams(merged);
+                    normalizeAiEngine(merged);
+                    normalizeAgentscope(merged);
                 }
                 config.put(section, merged);
             } else {
@@ -576,20 +812,22 @@ public class SystemConfigService {
         if (input == null) {
             return;
         }
-        String field;
-        String storeKey;
-        String envName;
         if ("ai".equals(section)) {
-            field = "apiKey";
-            storeKey = SECRET_AI_API_KEY;
-            envName = "DASHSCOPE_API_KEY";
+            updateSecretField(input, "apiKey", SECRET_AI_API_KEY, "DASHSCOPE_API_KEY", "ai");
+            Object ascObj = input.get("agentscope");
+            if (ascObj instanceof Map) {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> asc = (Map<String, Object>) ascObj;
+                updateSecretField(asc, "redisPassword", SECRET_AI_AGENTSCOPE_REDIS_PASSWORD,
+                        "APM_AGENTSCOPE_REDIS_PASSWORD", "ai.agentscope");
+            }
         } else if ("fix".equals(section)) {
-            field = "token";
-            storeKey = SECRET_FIX_TOKEN;
-            envName = "APM_FIX_GIT_TOKEN";
-        } else {
-            return;
+            updateSecretField(input, "token", SECRET_FIX_TOKEN, "APM_FIX_GIT_TOKEN", "fix");
         }
+    }
+
+    private void updateSecretField(Map<String, Object> input, String field, String storeKey,
+                                   String envName, String runtimeTarget) {
         if (!input.containsKey(field)) {
             return;
         }
@@ -607,21 +845,23 @@ public class SystemConfigService {
                 SecretStore.save(configFile, secrets);
             }
             if (!hasEnvOverride(envName)) {
-                setRuntimeSecret(section, "");
+                setRuntimeSecret(runtimeTarget, "");
             }
             return;
         }
         secrets.put(storeKey, submitted);
         SecretStore.save(configFile, secrets);
         if (!hasEnvOverride(envName)) {
-            setRuntimeSecret(section, submitted);
+            setRuntimeSecret(runtimeTarget, submitted);
         }
     }
 
-    private void setRuntimeSecret(String section, String value) {
-        if ("ai".equals(section)) {
+    private void setRuntimeSecret(String target, String value) {
+        if ("ai".equals(target)) {
             aiApiKey = value;
-        } else if ("fix".equals(section)) {
+        } else if ("ai.agentscope".equals(target)) {
+            aiAgentscopeRedisPassword = value;
+        } else if ("fix".equals(target)) {
             fixToken = value;
         }
     }
@@ -670,6 +910,7 @@ public class SystemConfigService {
     private boolean sanitizeSecrets() {
         boolean changed = false;
         changed |= sanitizeSecretField("ai", "apiKey");
+        changed |= sanitizeNestedSecretField("ai", "agentscope", "redisPassword");
         changed |= sanitizeSecretField("fix", "token");
         return changed;
     }
@@ -684,6 +925,25 @@ public class SystemConfigService {
             return false;
         }
         Map<String, Object> map = (Map<String, Object>) sectionObj;
+        Object value = map.get(field);
+        if (value instanceof String && !((String) value).isEmpty()) {
+            map.put(field, "");
+            return true;
+        }
+        return false;
+    }
+
+    @SuppressWarnings("unchecked")
+    private boolean sanitizeNestedSecretField(String section, String nested, String field) {
+        Object sectionObj = config.get(section);
+        if (!(sectionObj instanceof Map)) {
+            return false;
+        }
+        Object nestedObj = ((Map<String, Object>) sectionObj).get(nested);
+        if (!(nestedObj instanceof Map)) {
+            return false;
+        }
+        Map<String, Object> map = (Map<String, Object>) nestedObj;
         Object value = map.get(field);
         if (value instanceof String && !((String) value).isEmpty()) {
             map.put(field, "");
@@ -714,16 +974,32 @@ public class SystemConfigService {
         if ("ai".equals(section)) {
             String effective = effectiveSecret(SECRET_AI_API_KEY, "DASHSCOPE_API_KEY", aiApiKey);
             sec.put("apiKey", maskKey(effective));
+            Object ascObj = sec.get("agentscope");
+            if (ascObj instanceof Map) {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> asc = (Map<String, Object>) ascObj;
+                String redisPassword = effectiveSecret(SECRET_AI_AGENTSCOPE_REDIS_PASSWORD,
+                        "APM_AGENTSCOPE_REDIS_PASSWORD", aiAgentscopeRedisPassword);
+                asc.put("redisPassword", maskKey(redisPassword));
+            }
         } else if ("fix".equals(section)) {
             String effective = effectiveSecret(SECRET_FIX_TOKEN, "APM_FIX_GIT_TOKEN", fixToken);
             sec.put("token", maskKey(effective));
         }
     }
 
+    @SuppressWarnings("unchecked")
     private void stripSecret(String section, Map<String, Object> sectionMap) {
-        String field = "ai".equals(section) ? "apiKey" : "fix".equals(section) ? "token" : null;
-        if (field != null && sectionMap.containsKey(field)) {
-            sectionMap.put(field, "");
+        if ("ai".equals(section)) {
+            if (sectionMap.containsKey("apiKey")) {
+                sectionMap.put("apiKey", "");
+            }
+            Object ascObj = sectionMap.get("agentscope");
+            if (ascObj instanceof Map) {
+                ((Map<String, Object>) ascObj).put("redisPassword", "");
+            }
+        } else if ("fix".equals(section) && sectionMap.containsKey("token")) {
+            sectionMap.put("token", "");
         }
     }
 

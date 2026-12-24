@@ -14,12 +14,16 @@ import org.springframework.stereotype.Component;
 public class AiProperties {
 
     private boolean enabled = false;
+    /** 分析引擎：legacy（默认）/ agentscope；非法值由共享模块按 legacy 处理。 */
+    private String engine = "legacy";
     private Llm llm = new Llm();
     private Cache cache = new Cache();
     private Analysis analysis = new Analysis();
 
     public boolean isEnabled() { return enabled; }
     public void setEnabled(boolean enabled) { this.enabled = enabled; }
+    public String getEngine() { return engine; }
+    public void setEngine(String engine) { this.engine = engine; }
     public Llm getLlm() { return llm; }
     public void setLlm(Llm llm) { this.llm = llm; }
     public Cache getCache() { return cache; }

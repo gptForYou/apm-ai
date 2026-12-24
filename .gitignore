@@ -63,6 +63,9 @@ trace.png
 .apm/
 agent-work/
 
+# AgentScope json-file state store (default ./data/agentscope/state)
+data/agentscope/
+
 # 数据库文件
 *.h2.db
 *.trace.db

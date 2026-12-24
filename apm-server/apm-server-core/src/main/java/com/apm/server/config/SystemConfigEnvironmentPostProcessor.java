@@ -62,6 +62,15 @@ public class SystemConfigEnvironmentPostProcessor implements EnvironmentPostProc
                 putScalar(props, "apm.ai.enabled", ai.get("enabled"));
             }
             putScalar(props, "apm.ai.llm.endpoint", ai.get("endpoint"));
+            putScalar(props, "apm.ai.engine", ai.get("engine"));
+            JsonNode agentscope = ai.path("agentscope");
+            putScalar(props, "apm.ai.agentscope.stateStore", agentscope.get("stateStore"));
+            putScalar(props, "apm.ai.agentscope.stateStorePath", agentscope.get("stateStorePath"));
+            putScalar(props, "apm.ai.agentscope.redisHost", agentscope.get("redisHost"));
+            putScalar(props, "apm.ai.agentscope.redisPort", agentscope.get("redisPort"));
+            putScalar(props, "apm.ai.agentscope.redisDatabase", agentscope.get("redisDatabase"));
+            putScalar(props, "apm.ai.agentscope.sandbox", agentscope.get("sandbox"));
+            putScalar(props, "apm.ai.agentscope.sandboxImage", agentscope.get("sandboxImage"));
             // apiKey 不读取 JSON：来自加密密钥文件或环境变量 / application.yml
             putScalar(props, "apm.ai.llm.model", ai.get("model"));
             putScalar(props, "apm.ai.llm.timeoutMs", ai.get("timeoutMs"));
@@ -136,6 +145,10 @@ public class SystemConfigEnvironmentPostProcessor implements EnvironmentPostProc
             String storedFixToken = storedSecrets.get("fix.token");
             if (notEmpty(storedFixToken) && !hasEnv(environment, "APM_FIX_GIT_TOKEN")) {
                 props.put("apm.fix.git.token", storedFixToken);
+            }
+            String storedRedisPassword = storedSecrets.get("ai.agentscope.redisPassword");
+            if (notEmpty(storedRedisPassword) && !hasEnv(environment, "APM_AGENTSCOPE_REDIS_PASSWORD")) {
+                props.put("apm.ai.agentscope.redisPassword", storedRedisPassword);
             }
 
             if (props.isEmpty()) {
