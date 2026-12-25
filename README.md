@@ -295,6 +295,7 @@ npm run build    # 构建产物拷贝至 apm-server-core/src/main/resources/stat
 
 ## 文档索引
 
+- `docs/multi-agent-fix-design.md`：Multi-Agent 修复系统设计（问题分析 → 代码定位 → 补丁 → 验证 → 审查 → 提交/推送）
 - `docs/agentscope-java-integration-design.md`：AgentScope Java 集成评估、共享 `apm-server-harness` 设计、Phase 0/1 验证记录与回滚策略
 - `docs/agentscope-java-integration-plan.md`：apm-ai 引入 AgentScope Java 2.0.5 的分阶段实施计划（Phase 0 依赖与 HarnessAgent 只读装配验证 → Phase 1 只读分析 → Phase 2 会话状态 → Phase 3 修复提案 → Phase 4 生产加固）
 - `Java日志AI分析_调研与APM规划.md`：AI 日志分析调研与 APM 规划
