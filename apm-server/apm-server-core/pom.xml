@@ -81,6 +81,11 @@
             <groupId>com.apm</groupId>
             <artifactId>apm-server-fix</artifactId>
         </dependency>
+        <dependency>
+            <groupId>com.apm</groupId>
+            <artifactId>apm-server-agentflow</artifactId>
+            <version>${project.version}</version>
+        </dependency>
     </dependencies>
 
     <build>

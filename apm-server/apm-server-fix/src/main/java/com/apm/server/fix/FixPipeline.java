@@ -71,8 +71,11 @@ public class FixPipeline {
             // Step 2: 创建修复分支
             String fixBranch;
             if (props.getPush().isCreateBranch()) {
-                int idLen = Math.min(8, proposalId.length());
-                fixBranch = props.getPush().getBranchPrefix() + "-" + proposalId.substring(0, idLen);
+                String suffix = proposalId.replaceAll("[^A-Za-z0-9._-]", "-");
+                if (suffix.length() > 40) {
+                    suffix = suffix.substring(0, 40);
+                }
+                fixBranch = props.getPush().getBranchPrefix() + "-" + suffix;
                 log.info("[FixPipeline] Step 2: Creating branch {}", fixBranch);
                 gitService.createBranch(repoDir, fixBranch);
             } else {

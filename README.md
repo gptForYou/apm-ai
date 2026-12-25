@@ -53,6 +53,7 @@ apm-ai 是一个轻量级分布式链路追踪与 APM 系统（含 AI 日志分�
 | `apm-server/apm-server-harness` | 共享 AgentScope/Harness 模块（JDK 17）：`agentscope-core` + `agentscope-harness` + OpenAI 模型扩展的唯一依赖落点，提供模型/状态存储/沙箱工厂与只读 Harness 装配，供 AI 与修复模块共用 |
 | `apm-server/apm-server-ai` | AI 分析：LLM 客户端、只读 AnalysisAgent/AgentScope 引擎、对话查询、缓存与 Token 统计 |
 | `apm-server/apm-server-fix` | AI 修复提案、Git 操作、编译门禁与推送流水线（复用共享 Harness 模块，执行仍由 FixPipeline 负责） |
+| `apm-server/apm-server-agentflow` | Multi-Agent Phase A：分析 → 代码定位 → 补丁提案 → confirm-fix 人工确认 / auto-fix+autonomous 自动执行（复用 FixPipeline） |
 | `apm-server/apm-server-storage` | 存储 SPI（MyBatis-Plus Boot4）及 `storage-h2` / `storage-mysql` / `storage-opensearch` 实现 |
 | `apm-server/apm-server-ui` | 前端源码（Vue 3 + Vite + ECharts），构建产物拷入 server-core 静态目录 |
 | `apm-all-in-one` | 可执行聚合 jar（包含 Server 与 OpenSearch 存储模块），开发模式一键启动 |

@@ -40,5 +40,6 @@
         <module>apm-server-harness</module>
         <module>apm-server-ai</module>
         <module>apm-server-fix</module>
+        <module>apm-server-agentflow</module>
     </modules>
 </project>

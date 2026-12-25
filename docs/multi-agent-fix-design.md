@@ -5,6 +5,14 @@
 > 目标：设计一个受控的多智能体（Multi-Agent）系统，完成“问题分析 → 代码定位 → 生成修复 → 编译/测试验证 → 代码审查 → 提交并推送”的闭环。
 >
 > 关系：本设计建立在现有 AgentScope 共享模块、只读分析引擎、FixPipeline 与阶段门禁之上；**不替换**现有确定性执行链，Agent 只负责分析与生成，Git 写与最终推送仍由服务端确定性代码执行。
+>
+> 实施状态：**Phase A 已实现**（`apm-server/apm-server-agentflow`）：
+> - `/api/ai/agent/runs` 仅在 `confirm-fix` / `auto-fix` / `autonomous`（权限 2/3/4）注册；
+> - Phase A 编排：`IncidentAnalystAgent`（复用 `LogAnalyzer`）→ `CodeNavigatorAgent`（复用 `CodeAgentService.locateCode`）→ `PatchAuthorAgent`（复用 `CodeAgentService.analyzeAndFix`）→ `FixPipeline`；
+> - `confirm-fix` 返回 `AWAITING_APPROVAL`，调用 `/approve` 后执行；
+> - `auto-fix` / `autonomous` 自动执行；
+> - 已在本地临时仓库 + mock LLM 验证权限 2/3/4、成功执行与分支推送；`readonly` 下接口 404。
+> - 尚未实现：Phase B 的独立 Verifier/Reviewer、Phase C 的 Docker 沙箱多 Agent、运行持久化。
 
 ---
 
