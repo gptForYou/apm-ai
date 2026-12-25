@@ -265,7 +265,7 @@ public class FixPipeline {
         }
         File outputFile = File.createTempFile("apm-fix-build-", ".log");
         try {
-            ProcessBuilder pb = new ProcessBuilder(command.trim().split("\\s+"));
+            ProcessBuilder pb = new ProcessBuilder(shellCommand(command.trim()));
             pb.directory(repoDir);
             pb.redirectErrorStream(true);
             pb.redirectOutput(outputFile);
@@ -396,6 +396,14 @@ public class FixPipeline {
         } catch (IOException ignored) {
             // best effort
         }
+    }
+
+    private static java.util.List<String> shellCommand(String command) {
+        String os = System.getProperty("os.name", "").toLowerCase();
+        if (os.contains("win")) {
+            return java.util.List.of("cmd.exe", "/c", command);
+        }
+        return java.util.List.of("sh", "-lc", command);
     }
 
     private String readOutput(File outputFile) {

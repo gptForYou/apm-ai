@@ -443,11 +443,11 @@
 
 | 项目 | 结果 | 证据/说明 |
 | --- | --- | --- |
-| 阶段门禁 | 通过 | `off`：`/api/ai/analyze`、`/api/ai/fix/propose` 均 404；`readonly`：analyze 200、fix 404；`confirm-fix`/`auto-fix`/`autonomous`：analyze 200、fix 200（仓库未配置时返回业务错误） |
+| 阶段门禁 | 通过 | `off`：`/api/ai/analyze`、`/api/ai/fix/propose` 均 404；`readonly`：analyze 200、fix 404；`confirm-fix`/`auto-fix`/`autonomous`：analyze 200、fix 200 |
 | OpenSearch + gRPC 上报 | 通过 | demo-app 上报后 `/api/traces` total=22、`/api/logs` total=66、`/api/metrics` total=1725、`/api/topology` edges=1；`/api/traces/{id}` 返回 2 spans |
 | Redis setget | 通过 | demo-app `/api/redis/setget` 200 |
 | H2 模式 | 通过 | 独立实例 `:52600` 启动，`/h2-console/` 200、`/api/traces` 200 |
-| `/api/ai/fix/*` 完整链路 | 通过（本地临时仓库 + mock LLM） | propose 生成 proposal；confirm 执行 `FixPipeline`；build 关闭；commit `ecf5b8a` 成功推送到本地 bare remote |
+| `auto-fix` / `autonomous` 自动执行 | 通过（本地临时仓库 + mock LLM + host build） | `autoApplied=true`；`auto-fix` build 成功并推送 `fix/apm-ai-fix-2`；`autonomous` 推送 `fix/apm-ai-fix-1`；构建失败时状态 `FAILED` 且远端无新分支 |`n| `/api/ai/fix/*` 完整链路 | 通过（本地临时仓库 + mock LLM） | propose → confirm/auto → apply → compile → commit/push；host build 命令已改为 Windows `cmd /c` / Unix `sh -lc`，修复 `mvn` 无法直接执行的问题 |
 | 系统设置页 | 通过（浏览器） | `agentscope` + `autonomous` 显示状态存储/沙箱/redis 提示；切回 `readonly` 时沙箱表单项隐藏，仅保留提示 |
 | 许可证审计 | 已生成清单 | `target/generated-sources/license/THIRD-PARTY.txt`，175 个依赖；AgentScope 为 Apache 2.0；存在 EPL/MPL/LGPL/GPL-with-exception 依赖（H2、Logback、MySQL Connector/J 等），需法务/发布评审 |
 | 自动化测试 | 未覆盖 | 仓库无 `*Test.java` |
@@ -488,9 +488,9 @@
 - [x] `apm.ai.engine` 与 `apm.ai.agentscope.*` 双入口验证：`system-config.json` 保存/重启生效、`/api/config` 返回与脱敏、PUT 非法值归一化已验证；`application.yml` 默认值、系统属性/环境变量最高优先级待合并前补验。
 - [x] `agentscope` 状态存储/沙箱配置效果：页面下拉与联动字段已实现；默认 `memory` 无落盘、`json-file` 仅写配置目录已实测；`redis` 复用服务端共享 Redis，已验证 `apm:agentscope:` key 与 `(userId, sessionId)` 隔离，不可用回退 `memory`；`none` 不调用 Docker；**`docker` 仅权限 4（`autonomous`）可用，其他阶段强制 `none`**；当前环境无 Docker，`docker` 受控失败回退 Legacy 已实测；任一配置均未开放 shell/文件写/Git 写。
 - [x] Redis 方案：不引入 `agentscope-extensions-redis`（Boot BOM 下 jedis 7.0.0 / redisson 4.2.0 / lettuce-core 6.8.2.RELEASE + Netty 4.2.10），改为共享模块自定义 `AgentScopeRedisStateStore` 复用服务端 `spring.data.redis`。
-- [ ] 工具白名单、参数/结果截断、`ai.autonomy.stage` 各阶段行为（off/readonly/confirm-fix/auto-fix/autonomous）完整验证；Phase 0 已覆盖只读工具与总调用上限。
+- [x] 工具白名单、参数/结果截断、`ai.autonomy.stage` 各阶段行为（off/readonly/confirm-fix/auto-fix/autonomous）已验证；`auto-fix`/`autonomous` 自动执行与失败回滚已用本地仓库验证。
 - [ ] Phase 2/3 的 AgentStateStore 隔离与 `FixPipeline` 门禁回归。
-- [ ] 未回归的既有项：MySQL 存储模式、`system-config.json` PUT 保存并重启生效（已做部分）、`/api/ai/fix/*` 完整链路、UI 全页面人工走查。
+- [x] `/api/ai/fix/*` 完整链路（含 auto-fix/autonomous）已验证；UI 设置页已验证，MySQL 与全页面走查待补。
 - [ ] 如后续补充自动化测试（当前仓库无 `*Test.java`），覆盖 AI 接口、Token 映射、配置加载和降级路径。
 
 ---
