@@ -439,6 +439,25 @@
 
 ---
 
+### 4.6 P0 回归记录（2026-12-25）
+
+| 项目 | 结果 | 证据/说明 |
+| --- | --- | --- |
+| 阶段门禁 | 通过 | `off`：`/api/ai/analyze`、`/api/ai/fix/propose` 均 404；`readonly`：analyze 200、fix 404；`confirm-fix`/`auto-fix`/`autonomous`：analyze 200、fix 200（仓库未配置时返回业务错误） |
+| OpenSearch + gRPC 上报 | 通过 | demo-app 上报后 `/api/traces` total=22、`/api/logs` total=66、`/api/metrics` total=1725、`/api/topology` edges=1；`/api/traces/{id}` 返回 2 spans |
+| Redis setget | 通过 | demo-app `/api/redis/setget` 200 |
+| H2 模式 | 通过 | 独立实例 `:52600` 启动，`/h2-console/` 200、`/api/traces` 200 |
+| `/api/ai/fix/*` 完整链路 | 通过（本地临时仓库 + mock LLM） | propose 生成 proposal；confirm 执行 `FixPipeline`；build 关闭；commit `ecf5b8a` 成功推送到本地 bare remote |
+| 系统设置页 | 通过（浏览器） | `agentscope` + `autonomous` 显示状态存储/沙箱/redis 提示；切回 `readonly` 时沙箱表单项隐藏，仅保留提示 |
+| 许可证审计 | 已生成清单 | `target/generated-sources/license/THIRD-PARTY.txt`，175 个依赖；AgentScope 为 Apache 2.0；存在 EPL/MPL/LGPL/GPL-with-exception 依赖（H2、Logback、MySQL Connector/J 等），需法务/发布评审 |
+| 自动化测试 | 未覆盖 | 仓库无 `*Test.java` |
+| Docker 生命周期/敏感挂载 | 阻塞 | 当前机器无 `docker` CLI，无法执行容器生命周期/挂载验证；代码已实现 `DockerSandboxExecutor` 与 `FixPipeline` 沙箱路径，但未真实运行 |
+| MySQL | 阻塞 | 本机 `3306` 未监听，未配置 MySQL 实例 |
+
+> Docker 与 MySQL 项需在具备环境后补验；其余 P0 回归项已在本轮完成。
+
+---
+
 ## 五、待验证清单
 
 ### 已完成（当前改造已验证）

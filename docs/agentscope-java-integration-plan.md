@@ -382,11 +382,11 @@
     - [ ] `application.yml` / 直接编辑 `system-config.json` 的 `apm.ai.agentscope.*`（或 `ai.agentscope.*`）与页面保存等价；优先级仍为系统属性/环境变量 > `system-config.json` > `application.yml`。
     - [x] 非法 `stateStore`/`sandbox`、越界 port、非法 database、空路径/镜像均归一化到安全默认（`memory`/`none`）并记录不含密钥的 warn；Redis 不可用时由状态存储工厂回退 `memory`。
     - [x] 所有新增配置项在页面、`application.yml`、`system-config.json` 中名称与结构一致，密钥仍脱敏且不落日志。
-- [ ] 阶段门禁验证：`ai.autonomy.stage=off` 时禁用 AI；`readonly`/`confirm-fix`/`auto-fix`/`autonomous` 不改变只读分析边界；`apm.fix.enabled=false` 时 `/api/ai/fix/*` 不启用。
-- [ ] 存储/上报回归：默认 OpenSearch 模式下 `/api/traces`、`/api/traces/{id}`、`/api/logs`、`/api/metrics`、`/api/topology`、demo gRPC 上报、Redis setget 正常；H2 模式启动与 `/h2-console/` 正常。
-- [ ] 浏览器 UI 手工走查 AI 相关页面，含系统设置页修改并保存“分析引擎”；`/api/config` 仍脱敏返回。
-- [ ] 构建回归：Server JDK 17、Agent JDK 8、demo-app JDK 8 全部成功。
-- [ ] 文档更新：README/`AGENTS.md` 补充 `apm.ai.engine` 配置（页面入口与 `application.yml`/`system-config.json` 配置、优先级、重启生效）与验收命令；不提交任何密钥或本地运行文件。
+- [x] 阶段门禁验证：`off` 下 `/api/ai/analyze`、`/api/ai/fix/propose` 均 404；`readonly` 下 analyze 200、fix 404；`confirm-fix`/`auto-fix`/`autonomous` 下 fix 接口注册（仓库未配置返回业务错误）。`auto-fix`/`autonomous` 的自动执行链路需在有仓库环境时补验。
+- [x] 存储/上报回归：OpenSearch 下 `/api/traces`、`/api/traces/{id}`、`/api/logs`、`/api/metrics`、`/api/topology`、demo gRPC 上报、Redis setget 正常；H2 模式启动与 `/h2-console/` 正常。
+- [x] 浏览器 UI 手工走查 AI 相关页面：设置页 `agentscope` + `autonomous` 显示状态存储/沙箱，`readonly` 隐藏沙箱；`/api/config` 脱敏返回。
+- [x] 构建回归：Server JDK 17、Agent JDK 8、demo-app JDK 8 全部成功。
+- [x] 文档更新：README/`AGENTS.md` 补充 `apm.ai.engine` 配置（页面入口与 `application.yml`/`system-config.json` 配置、优先级、重启生效）与验收命令；不提交任何密钥或本地运行文件。
 
 ### 回归命令（沿用当前约定）
 
